@@ -8,6 +8,7 @@ export type UsageRange = z.infer<typeof usageRangeSchema>;
 export const usageRecordsInputSchema = z.object({
   accountId: z.string().min(1).max(64),
   range: usageRangeSchema.default("7"),
+  refresh: z.boolean().default(false),
 });
 export type UsageRecordsInput = z.input<typeof usageRecordsInputSchema>;
 
@@ -81,6 +82,7 @@ export const usageRecordsOutputSchema = z.discriminatedUnion("status", [
     effectiveRange: usageRangeSchema,
     generatedAt: z.string(),
     timeZone: z.string().nullable(),
+    fromCache: z.boolean(),
     source: z.enum(["doris", "postgres"]).nullable(),
     entriesCovered: z.number().int().nonnegative(),
     entriesComplete: z.boolean(),
@@ -108,6 +110,7 @@ export const usageRecordsRpc = defineRpc({
 export const usageAccountOptionSchema = z.object({
   id: z.string().min(1).max(64),
   label: z.string().max(80),
+  fingerprint: z.string().length(12),
 });
 export type UsageAccountOption = z.infer<typeof usageAccountOptionSchema>;
 

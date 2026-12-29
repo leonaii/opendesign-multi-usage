@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { PluginServerContext, PluginSettings } from "@getpaseo/plugin/server";
 import {
@@ -35,6 +36,7 @@ const DEADLINE_MS = 25_000;
 const MAX_TOKEN_VALUE = 1e15;
 const MAX_MONEY_VALUE = 1e9;
 const MAX_TEXT_LENGTH = 200;
+const CACHE_MAX_ENTRIES = 8;
 
 const numberLikeSchema = z
   .union([z.string().trim().max(64), z.number().finite(), z.null()])
@@ -302,32 +304,50 @@ export async function listUsageAccounts(
     const cookie = normalizeCookie(account.cookie);
     if (seen.has(cookie)) continue;
     seen.add(cookie);
-    accounts.push({ id: account.id, label: account.label });
+    accounts.push({
+      id: account.id,
+      label: account.label,
+      fingerprint: sessionFingerprint(cookie),
+    });
   }
   return { status: "ok", accounts };
 }
 
-export async function fetchUsageRecords(
+type ParsedUsageRecordsInput = z.infer<typeof usageRecordsInputSchema>;
+type UsageRecordsOk = Extract<UsageRecordsOutput, { status: "ok" }>;
+
+type ResolvedInput =
+  | { ok: true; input: ParsedUsageRecordsInput; cookie: string }
+  | { ok: false; output: UsageRecordsOutput };
+
+async function resolveInput(
   settings: RecordsSettingsHandle,
   input: unknown,
-  fetchApi: typeof fetch = fetch,
-  now: Date = new Date(),
-  clock: () => number = Date.now,
+): Promise<ResolvedInput> {
+  const parsed = usageRecordsInputSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, output: fail("invalid") };
+  const state = await settings.read();
+  if (state.status !== "ready") return { ok: false, output: fail("settings_invalid") };
+  if (state.values.accounts.length === 0) return { ok: false, output: fail("no_accounts") };
+  const account = state.values.accounts.find(
+    (candidate) => candidate.id === parsed.data.accountId,
+  );
+  if (!account) return { ok: false, output: fail("account_missing") };
+  return { ok: true, input: parsed.data, cookie: normalizeCookie(account.cookie) };
+}
+
+function sessionFingerprint(cookie: string): string {
+  return createHash("sha256").update(cookie).digest("hex").slice(0, 12);
+}
+
+async function loadUsageRecords(
+  cookie: string,
+  requestedRange: UsageRange,
+  fetchApi: typeof fetch,
+  now: Date,
+  clock: () => number,
 ): Promise<UsageRecordsOutput> {
   const deadline = clock() + DEADLINE_MS;
-  const parsedInput = usageRecordsInputSchema.safeParse(input);
-  if (!parsedInput.success) return fail("invalid");
-  const requestedRange = parsedInput.data.range;
-
-  const state = await settings.read();
-  if (state.status !== "ready") return fail("settings_invalid");
-  if (state.values.accounts.length === 0) return fail("no_accounts");
-  const account = state.values.accounts.find(
-    (candidate) => candidate.id === parsedInput.data.accountId,
-  );
-  if (!account) return fail("account_missing");
-  const cookie = normalizeCookie(account.cookie);
-
   const workspaceRemaining = remainingBudget(deadline, clock);
   if (workspaceRemaining <= 0) return fail("network");
   const workspaceCall = await getJson(
@@ -496,6 +516,7 @@ export async function fetchUsageRecords(
     effectiveRange,
     generatedAt: now.toISOString(),
     timeZone: hostTimeZone(),
+    fromCache: false,
     source,
     entriesCovered: flatEntries.length,
     entriesComplete: complete,
@@ -507,22 +528,113 @@ export async function fetchUsageRecords(
   };
 }
 
+export async function fetchUsageRecords(
+  settings: RecordsSettingsHandle,
+  input: unknown,
+  fetchApi: typeof fetch = fetch,
+  now: Date = new Date(),
+  clock: () => number = Date.now,
+): Promise<UsageRecordsOutput> {
+  const resolved = await resolveInput(settings, input);
+  if (!resolved.ok) return resolved.output;
+  return loadUsageRecords(resolved.cookie, resolved.input.range, fetchApi, now, clock);
+}
+
+export interface UsageRecordsServiceOptions {
+  fetchApi?: typeof fetch;
+  now?: () => Date;
+  clock?: () => number;
+}
+
+export interface UsageRecordsService {
+  handle(input: unknown): Promise<UsageRecordsOutput>;
+  clearCache(): void;
+}
+
+/**
+ * Serves the last successful reading for an account/range immediately (stale-while-revalidate)
+ * while a refresh request re-fetches upstream. The cache is a bounded LRU keyed by account and
+ * range and is invalidated when the stored session Cookie changes.
+ */
+export function createUsageRecordsService(
+  settings: RecordsSettingsHandle,
+  options: UsageRecordsServiceOptions = {},
+): UsageRecordsService {
+  const fetchApi = options.fetchApi ?? fetch;
+  const now = options.now ?? (() => new Date());
+  const clock = options.clock ?? Date.now;
+  type CacheEntry = { output: UsageRecordsOk; fingerprint: string };
+  const cache = new Map<string, CacheEntry>();
+  const inFlight = new Map<string, Promise<UsageRecordsOutput>>();
+  const latestFingerprint = new Map<string, string>();
+  let generation = 0;
+
+  const touch = (key: string, entry: CacheEntry): void => {
+    cache.delete(key);
+    cache.set(key, entry);
+  };
+
+  const store = (key: string, fingerprint: string, output: UsageRecordsOk): void => {
+    touch(key, { output: { ...output, fromCache: false }, fingerprint });
+    while (cache.size > CACHE_MAX_ENTRIES) {
+      const oldest = cache.keys().next().value;
+      if (oldest === undefined) break;
+      cache.delete(oldest);
+    }
+  };
+
+  return {
+    clearCache: () => {
+      generation += 1;
+      cache.clear();
+      latestFingerprint.clear();
+    },
+    async handle(input) {
+      const resolved = await resolveInput(settings, input);
+      if (!resolved.ok) return resolved.output;
+      const { input: parsed, cookie } = resolved;
+      const fingerprint = sessionFingerprint(cookie);
+      const key = `${parsed.accountId}\0${parsed.range}`;
+      latestFingerprint.set(key, fingerprint);
+
+      if (!parsed.refresh) {
+        const cached = cache.get(key);
+        if (cached && cached.fingerprint === fingerprint) {
+          touch(key, cached);
+          return { ...cached.output, fromCache: true };
+        }
+        if (cached) cache.delete(key);
+      }
+
+      const flightKey = `${key}\0${fingerprint}`;
+      const existing = inFlight.get(flightKey);
+      if (existing) return existing;
+      const startedGeneration = generation;
+      const promise = loadUsageRecords(cookie, parsed.range, fetchApi, now(), clock)
+        .then((output) => {
+          if (
+            output.status === "ok" &&
+            generation === startedGeneration &&
+            latestFingerprint.get(key) === fingerprint
+          ) {
+            store(key, fingerprint, output);
+          }
+          return output;
+        })
+        .finally(() => {
+          if (inFlight.get(flightKey) === promise) inFlight.delete(flightKey);
+        });
+      inFlight.set(flightKey, promise);
+      return promise;
+    },
+  };
+}
+
 export function registerUsageRecords(
   server: PluginServerContext,
   settings: RecordsSettingsHandle,
 ): void {
-  const inFlight = new Map<string, Promise<UsageRecordsOutput>>();
-  server.handle(usageRecordsRpc, (input) => {
-    const parsed = usageRecordsInputSchema.safeParse(input);
-    if (!parsed.success) return fetchUsageRecords(settings, input);
-    const key = `${parsed.data.accountId}\0${parsed.data.range}`;
-    const existing = inFlight.get(key);
-    if (existing) return existing;
-    const promise = fetchUsageRecords(settings, input).finally(() => {
-      if (inFlight.get(key) === promise) inFlight.delete(key);
-    });
-    inFlight.set(key, promise);
-    return promise;
-  });
+  const service = createUsageRecordsService(settings);
+  server.handle(usageRecordsRpc, (input) => service.handle(input));
   server.handle(usageAccountsRpc, () => listUsageAccounts(settings));
 }

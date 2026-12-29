@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  createUsageRecordsService,
   fetchUsageRecords,
   listUsageAccounts,
   type RecordsSettingsHandle,
@@ -373,10 +374,20 @@ describe("OpenDesign usage records", () => {
     expect(output).toEqual({
       status: "ok",
       accounts: [
-        { id: "acct_a", label: "Personal" },
-        { id: "acct_b", label: "Work" },
+        {
+          id: "acct_a",
+          label: "Personal",
+          fingerprint: expect.stringMatching(/^[a-f0-9]{12}$/),
+        },
+        {
+          id: "acct_b",
+          label: "Work",
+          fingerprint: expect.stringMatching(/^[a-f0-9]{12}$/),
+        },
       ],
     });
+    if (output.status !== "ok") throw new Error("expected ok");
+    expect(output.accounts[0]?.fingerprint).not.toBe(output.accounts[1]?.fingerprint);
     expect(JSON.stringify(output)).not.toContain("secret-a");
     expect(JSON.stringify(output)).not.toContain("secret-b");
   });
@@ -516,7 +527,225 @@ describe("OpenDesign usage records", () => {
     expect(usageRecordsInputSchema.parse({ accountId: "acct_a" })).toEqual({
       accountId: "acct_a",
       range: "7",
+      refresh: false,
     });
+  });
+
+  it("serves cached results first, refreshes on demand and keeps cache on failure", async () => {
+    const settings = ready([{ id: "acct_a", label: "Personal", cookie: "session=secret" }]);
+    let fail = false;
+    const { fetchApi, calls } = mockApi({
+      current: () => (fail ? json({ error: "boom" }, 500) : json(WORKSPACE)),
+    });
+    const service = createUsageRecordsService(settings, {
+      fetchApi,
+      now: () => NOW,
+      clock: () => 1000,
+    });
+
+    const first = await service.handle({ accountId: "acct_a", range: "7" });
+    if (first.status !== "ok") throw new Error(`expected ok, got ${first.code}`);
+    expect(first.fromCache).toBe(false);
+    expect(calls).toHaveLength(3);
+
+    const cached = await service.handle({ accountId: "acct_a", range: "7" });
+    if (cached.status !== "ok") throw new Error(`expected ok, got ${cached.code}`);
+    expect(cached.fromCache).toBe(true);
+    expect(cached.generatedAt).toBe(first.generatedAt);
+    expect(calls).toHaveLength(3);
+
+    const refreshed = await service.handle({
+      accountId: "acct_a",
+      range: "7",
+      refresh: true,
+    });
+    if (refreshed.status !== "ok") throw new Error(`expected ok, got ${refreshed.code}`);
+    expect(refreshed.fromCache).toBe(false);
+    expect(calls).toHaveLength(6);
+
+    fail = true;
+    const failed = await service.handle({ accountId: "acct_a", range: "7", refresh: true });
+    expect(failed).toEqual({ status: "error", code: "http", httpStatus: 500 });
+    const stillCached = await service.handle({ accountId: "acct_a", range: "7" });
+    if (stillCached.status !== "ok") throw new Error("expected cached ok");
+    expect(stillCached.fromCache).toBe(true);
+  });
+
+  it("coalesces concurrent identical refreshes and invalidates on cookie change", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let fetchCount = 0;
+    const fetchApi = (async (input: RequestInfo | URL) => {
+      fetchCount += 1;
+      await gate;
+      const url = String(input);
+      if (url.endsWith("/workspaces/current")) return json(WORKSPACE);
+      if (url.includes("/usage/summary")) return json(summaryPayload());
+      return json(usagePayload());
+    }) as typeof fetch;
+    const settings = ready([{ id: "acct_a", label: "A", cookie: "session=x" }]);
+    const service = createUsageRecordsService(settings, {
+      fetchApi,
+      now: () => NOW,
+      clock: () => 1000,
+    });
+    const p1 = service.handle({ accountId: "acct_a", range: "7", refresh: true });
+    const p2 = service.handle({ accountId: "acct_a", range: "7", refresh: true });
+    release();
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(fetchCount).toBe(3);
+    expect(r1).toEqual(r2);
+
+    let cookie = "session=old";
+    const mutableSettings = {
+      read: async () => ({
+        status: "ready" as const,
+        revision: "rev-1",
+        values: { accounts: [{ id: "acct_a", label: "A", cookie }] },
+      }),
+      subscribe: () => () => {},
+    } as unknown as RecordsSettingsHandle;
+    const { fetchApi: api2, calls } = mockApi({});
+    const service2 = createUsageRecordsService(mutableSettings, {
+      fetchApi: api2,
+      now: () => NOW,
+      clock: () => 1000,
+    });
+    await service2.handle({ accountId: "acct_a", range: "7" });
+    expect(calls).toHaveLength(3);
+    cookie = "session=new";
+    const afterChange = await service2.handle({ accountId: "acct_a", range: "7" });
+    if (afterChange.status !== "ok") throw new Error("expected ok");
+    expect(afterChange.fromCache).toBe(false);
+    expect(calls).toHaveLength(6);
+    expect(calls[3]?.headers.Cookie).toBe("session=new");
+  });
+
+  it("does not let an older cookie refresh overwrite a newer cookie result", async () => {
+    let cookie = "session=old";
+    const settings = {
+      read: async () => ({
+        status: "ready" as const,
+        revision: "rev-1",
+        values: { accounts: [{ id: "acct_a", label: "A", cookie }] },
+      }),
+      subscribe: () => () => {},
+    } as unknown as RecordsSettingsHandle;
+    let releaseOld!: () => void;
+    const oldGate = new Promise<void>((resolve) => {
+      releaseOld = resolve;
+    });
+    let calls = 0;
+    const fetchApi = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls += 1;
+      const url = String(input);
+      const sentCookie = (init?.headers as Record<string, string> | undefined)?.Cookie;
+      if (url === `${BASE}/v1/workspaces/current`) {
+        if (sentCookie === "session=old") await oldGate;
+        return json(WORKSPACE);
+      }
+      if (url.includes("/billing/usage/summary")) {
+        const base = summaryPayload();
+        return json(
+          summaryPayload({
+            summary: {
+              ...base.summary,
+              totalRequests: sentCookie === "session=old" ? 1 : 2,
+            },
+          }),
+        );
+      }
+      return json(usagePayload({ entries: [], totalCount: 0 }));
+    }) as typeof fetch;
+    const service = createUsageRecordsService(settings, {
+      fetchApi,
+      now: () => NOW,
+      clock: () => 1000,
+    });
+
+    const oldFlight = service.handle({ accountId: "acct_a", range: "7", refresh: true });
+    cookie = "session=new";
+    const fresh = await service.handle({ accountId: "acct_a", range: "7", refresh: true });
+    if (fresh.status !== "ok") throw new Error("expected fresh ok");
+    expect(fresh.summary.totalRequests).toBe(2);
+
+    const whileOldPending = await service.handle({ accountId: "acct_a", range: "7" });
+    if (whileOldPending.status !== "ok") throw new Error("expected cached ok");
+    expect(whileOldPending.fromCache).toBe(true);
+    expect(whileOldPending.summary.totalRequests).toBe(2);
+
+    releaseOld();
+    await oldFlight;
+    const afterOld = await service.handle({ accountId: "acct_a", range: "7" });
+    if (afterOld.status !== "ok") throw new Error("expected cached ok");
+    expect(afterOld.fromCache).toBe(true);
+    expect(afterOld.summary.totalRequests).toBe(2);
+    const callsBefore = calls;
+    const again = await service.handle({ accountId: "acct_a", range: "7" });
+    if (again.status !== "ok") throw new Error("expected cached ok");
+    expect(again.fromCache).toBe(true);
+    expect(calls).toBe(callsBefore);
+  });
+
+  it("promotes cache hits before evicting the least recently used entry", async () => {
+    const accounts = Array.from({ length: 9 }, (_, index) => ({
+      id: `acct_${index}`,
+      label: `Account ${index}`,
+      cookie: `session=${index}`,
+    }));
+    const { fetchApi, calls } = mockApi({});
+    const service = createUsageRecordsService(ready(accounts), {
+      fetchApi,
+      now: () => NOW,
+      clock: () => 1000,
+    });
+    for (let index = 0; index < 8; index++) {
+      await service.handle({ accountId: `acct_${index}`, range: "7" });
+    }
+    expect(calls).toHaveLength(24);
+    const hit = await service.handle({ accountId: "acct_0", range: "7" });
+    if (hit.status !== "ok") throw new Error("expected cached ok");
+    expect(hit.fromCache).toBe(true);
+    expect(calls).toHaveLength(24);
+    await service.handle({ accountId: "acct_8", range: "7" });
+    expect(calls).toHaveLength(27);
+    const kept = await service.handle({ accountId: "acct_0", range: "7" });
+    if (kept.status !== "ok") throw new Error("expected cached ok");
+    expect(kept.fromCache).toBe(true);
+    expect(calls).toHaveLength(27);
+    const evicted = await service.handle({ accountId: "acct_1", range: "7" });
+    if (evicted.status !== "ok") throw new Error("expected fresh ok");
+    expect(evicted.fromCache).toBe(false);
+    expect(calls).toHaveLength(30);
+  });
+
+  it("bounds the cache to eight account/range entries", async () => {
+    const accounts = Array.from({ length: 10 }, (_, index) => ({
+      id: `acct_${index}`,
+      label: `Account ${index}`,
+      cookie: `session=${index}`,
+    }));
+    const { fetchApi, calls } = mockApi({});
+    const service = createUsageRecordsService(ready(accounts), {
+      fetchApi,
+      now: () => NOW,
+      clock: () => 1000,
+    });
+    for (const account of accounts) {
+      const result = await service.handle({ accountId: account.id, range: "7" });
+      expect(result.status).toBe("ok");
+    }
+    expect(calls).toHaveLength(30);
+    const oldest = await service.handle({ accountId: "acct_0", range: "7" });
+    if (oldest.status !== "ok") throw new Error("expected ok");
+    expect(oldest.fromCache).toBe(false);
+    expect(calls).toHaveLength(33);
+    const newest = await service.handle({ accountId: "acct_9", range: "7" });
+    if (newest.status !== "ok") throw new Error("expected ok");
+    expect(newest.fromCache).toBe(true);
+    expect(calls).toHaveLength(33);
   });
 
   it("formats compact numbers, USD, percentages and short dates", () => {
