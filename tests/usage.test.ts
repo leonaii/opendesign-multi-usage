@@ -51,7 +51,7 @@ function planPayload(overrides: Record<string, unknown> = {}) {
   };
 }
 
-type Call = { url: string; headers: Record<string, string> };
+type Call = { url: string; headers: Record<string, string>; redirect?: string };
 
 function mockApi(routes: {
   current?: () => Response;
@@ -61,7 +61,11 @@ function mockApi(routes: {
   const calls: Call[] = [];
   const fetchApi = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    calls.push({ url, headers: (init?.headers ?? {}) as Record<string, string> });
+    calls.push({
+      url,
+      headers: (init?.headers ?? {}) as Record<string, string>,
+      redirect: init?.redirect,
+    });
     if (url === `${BASE}/v1/workspaces/current`) {
       return (routes.current ?? (() => json(WORKSPACE)))();
     }
@@ -111,6 +115,7 @@ describe("OpenDesign Multi usage source", () => {
     expect(calls[0]?.headers["x-vela-workspace-id"]).toBeUndefined();
     expect(calls[1]?.headers["x-vela-workspace-id"]).toBe("ws_personal");
     expect(calls[2]?.headers["x-vela-workspace-id"]).toBe("ws_personal");
+    expect(calls.every((call) => call.redirect === "error")).toBe(true);
 
     expect(report).toMatchObject({
       status: "available",
@@ -276,6 +281,54 @@ describe("OpenDesign Multi usage source", () => {
     await expect(fetchAccountUsage(invalid, { accountId: "acct_a" })).rejects.toThrow(
       /invalid: bad/,
     );
+  });
+
+  it("rejects unsafe workspace ids, oversized windows and oversized responses", async () => {
+    const settings = ready([{ id: "acct_a", label: "A", cookie: "session=x" }]);
+    await expect(
+      fetchAccountUsage(
+        settings,
+        { accountId: "acct_a" },
+        mockApi({ current: () => json({ workspaceId: "../escape" }) }).fetchApi,
+      ),
+    ).rejects.toThrow(/workspace response is invalid/);
+
+    const tooManyWindows = planPayload({
+      windows: Array.from({ length: 33 }, () => ({
+        durationSeconds: 18000,
+        usedCredits: "1",
+        limitCredits: "10",
+      })),
+    });
+    await expect(
+      fetchAccountUsage(
+        settings,
+        { accountId: "acct_a" },
+        mockApi({ plan: () => json(tooManyWindows) }).fetchApi,
+      ),
+    ).rejects.toThrow(/coding plan usage response is invalid/);
+
+    const oversized = new Response("{}", {
+      status: 200,
+      headers: { "content-type": "application/json", "content-length": String(4 * 1024 * 1024) },
+    });
+    await expect(
+      fetchAccountUsage(
+        settings,
+        { accountId: "acct_a" },
+        mockApi({ plan: () => oversized }).fetchApi,
+      ),
+    ).rejects.toThrow(/coding plan usage response is invalid/);
+
+    const hugeWallet = await fetchAccountUsage(
+      settings,
+      { accountId: "acct_a" },
+      mockApi({ wallet: () => json({ balanceUsd: "9".repeat(65) }) }).fetchApi,
+    );
+    expect(hugeWallet).toMatchObject({ status: "available", planLabel: "Pro" });
+    if (hugeWallet.status === "available") {
+      expect(hugeWallet.balances).toBeUndefined();
+    }
   });
 
   it("normalizes Cookies and validates settings", () => {

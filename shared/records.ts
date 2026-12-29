@@ -80,6 +80,7 @@ export const usageRecordsOutputSchema = z.discriminatedUnion("status", [
     requestedRange: usageRangeSchema,
     effectiveRange: usageRangeSchema,
     generatedAt: z.string(),
+    timeZone: z.string().nullable(),
     source: z.enum(["doris", "postgres"]).nullable(),
     entriesCovered: z.number().int().nonnegative(),
     entriesComplete: z.boolean(),
@@ -102,4 +103,28 @@ export const usageRecordsRpc = defineRpc({
   name: "opendesign-multi-usage.usage.records",
   input: usageRecordsInputSchema,
   output: usageRecordsOutputSchema,
+});
+
+export const usageAccountOptionSchema = z.object({
+  id: z.string().min(1).max(64),
+  label: z.string().max(80),
+});
+export type UsageAccountOption = z.infer<typeof usageAccountOptionSchema>;
+
+export const usageAccountsOutputSchema = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("ok"),
+    accounts: z.array(usageAccountOptionSchema),
+  }),
+  z.object({
+    status: z.literal("error"),
+    code: z.literal("settings_invalid"),
+  }),
+]);
+export type UsageAccountsOutput = z.infer<typeof usageAccountsOutputSchema>;
+
+export const usageAccountsRpc = defineRpc({
+  name: "opendesign-multi-usage.usage.accounts",
+  input: z.object({}),
+  output: usageAccountsOutputSchema,
 });

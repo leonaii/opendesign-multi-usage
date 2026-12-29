@@ -2,6 +2,13 @@
   "id": "opendesign-multi-usage",
   "name": "OpenDesign Multi Usage",
   "description": "Show OpenDesign Design Plan usage and wallet balance in Paseo Usage for one or more console sessions, and open a sidebar page with usage records and token statistics. Includes a settings page.",
+  "icon": "assets/icon.png",
+  "media": [
+    "assets/screenshot-records-overview-light.png",
+    "assets/screenshot-usage-light.png",
+    "assets/screenshot-settings-light.png",
+    "assets/screenshot-records-details-light.png"
+  ],
   "requirements": {
     "paseo": ">=0.22.4"
   },

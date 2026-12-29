@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Pressable,
-  ScrollView,
   Text,
   View,
   type StyleProp,
@@ -10,16 +9,17 @@ import {
 } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PluginClientContext, PluginScreenProps } from "@getpaseo/plugin/client";
-import { useSettings, useTranslation } from "@getpaseo/plugin/client";
+import { useTranslation } from "@getpaseo/plugin/client";
+import { ScrollView } from "@getpaseo/plugin/client/ui";
 import type {
+  UsageAccountOption,
   UsageMetric,
   UsageModelMetric,
   UsageRange,
   UsageRecordsOutput,
   UsageRecordsSuccess,
 } from "../shared/records";
-import { usageRecordsRpc } from "../shared/records";
-import { accountsSettings, normalizeCookie } from "../shared/settings";
+import { usageAccountsRpc, usageRecordsRpc } from "../shared/records";
 import {
   formatClockTime,
   formatCompact,
@@ -72,9 +72,6 @@ function metricValue(metric: MetricSource, key: MetricKey): number {
       return metric.totalTokens;
   }
 }
-
-type AccountSetting = { id: string; label: string; cookie: string };
-const EMPTY_ACCOUNTS: AccountSetting[] = [];
 
 function Card({
   theme,
@@ -216,8 +213,8 @@ function StatCard({
     <View
       style={{
         flexGrow: 1,
-        flexBasis: 150,
-        minWidth: 140,
+        flexBasis: 132,
+        minWidth: 124,
         backgroundColor: theme.colors.surface1,
         borderColor: theme.colors.border,
         borderWidth: 1,
@@ -358,6 +355,7 @@ function DistributionCard({
   );
   const stackMax = Math.max(1, ...data.days.map((day) => metricValue(day, metric)));
   const legendTotal = ordered.reduce((sum, model) => sum + metricValue(model, metric), 0);
+  const loadedTotalTokens = data.models.reduce((sum, model) => sum + model.totalTokens, 0);
 
   return (
     <Card theme={theme}>
@@ -365,7 +363,7 @@ function DistributionCard({
         theme={theme}
         title={t("usage.distributionTitle")}
         hint={t("usage.distributionSubtitle", {
-          tokens: formatCompact(data.summary.totalTokens),
+          tokens: formatCompact(loadedTotalTokens),
           days: data.days.length,
         })}
         right={
@@ -708,7 +706,7 @@ function EntriesCard({ theme, data }: { theme: PluginTheme; data: UsageRecordsSu
               </View>
               <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
                 <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>
-                  {formatEntryDateTime(entry.createdAt)}
+                  {formatEntryDateTime(entry.createdAt, data.timeZone)}
                 </Text>
                 <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>
                   {t("usage.entryTokens", {
@@ -749,58 +747,72 @@ function EntriesCard({ theme, data }: { theme: PluginTheme; data: UsageRecordsSu
   );
 }
 
-export function UsageScreen({ theme, client }: UsageScreenProps) {
+export function UsageScreen({ theme, client, layout }: UsageScreenProps) {
   const { t } = useTranslation(messages);
-  const settings = useSettings(accountsSettings);
   const colors = theme.colors;
-  const accounts = settings.status === "ready" ? settings.values.accounts : EMPTY_ACCOUNTS;
-  const visibleAccounts = useMemo(() => {
-    const seen = new Set<string>();
-    const rows: Array<{ id: string; label: string }> = [];
-    for (const account of accounts) {
-      const cookie = normalizeCookie(account.cookie);
-      if (seen.has(cookie)) continue;
-      seen.add(cookie);
-      rows.push({ id: account.id, label: account.label });
-    }
-    return rows;
-  }, [accounts]);
-
+  const [accounts, setAccounts] = useState<UsageAccountOption[] | null>(null);
+  const [accountsFailed, setAccountsFailed] = useState(false);
   const [accountId, setAccountId] = useState("");
   const [range, setRange] = useState<UsageRange>("7");
   const [reloadKey, setReloadKey] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<UsageRecordsOutput | null>(null);
+  const [resultEntry, setResultEntry] = useState<{
+    key: string;
+    output: UsageRecordsOutput;
+  } | null>(null);
   const requestSeq = useRef(0);
   const [metric, setMetric] = useState<MetricKey>("total");
+  const requestKey = accountId ? `${accountId}:${range}` : "";
 
   useEffect(() => {
-    if (visibleAccounts.length === 0) {
+    let active = true;
+    void (async () => {
+      try {
+        const next = await client.rpc(usageAccountsRpc, {});
+        if (!active) return;
+        if (next.status === "ok") {
+          setAccounts(next.accounts);
+          setAccountsFailed(false);
+        } else {
+          setAccountsFailed(true);
+        }
+      } catch {
+        if (active) setAccountsFailed(true);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [client, reloadKey]);
+
+  useEffect(() => {
+    if (!accounts || accounts.length === 0) {
       setAccountId("");
       return;
     }
-    if (!visibleAccounts.some((account) => account.id === accountId)) {
-      setAccountId(visibleAccounts[0]?.id ?? "");
+    if (!accounts.some((account) => account.id === accountId)) {
+      setAccountId(accounts[0]?.id ?? "");
     }
-  }, [visibleAccounts, accountId]);
+  }, [accounts, accountId]);
 
   useEffect(() => {
     if (!accountId) {
       requestSeq.current += 1;
-      setResult(null);
+      setResultEntry(null);
       setLoading(false);
       return;
     }
+    const key = `${accountId}:${range}`;
     const seq = ++requestSeq.current;
     let active = true;
     setLoading(true);
     void (async () => {
       try {
         const next = await client.rpc(usageRecordsRpc, { accountId, range });
-        if (active && seq === requestSeq.current) setResult(next);
+        if (active && seq === requestSeq.current) setResultEntry({ key, output: next });
       } catch {
         if (active && seq === requestSeq.current) {
-          setResult({ status: "error", code: "network" });
+          setResultEntry({ key, output: { status: "error", code: "network" } });
         }
       } finally {
         if (active && seq === requestSeq.current) setLoading(false);
@@ -811,6 +823,8 @@ export function UsageScreen({ theme, client }: UsageScreenProps) {
     };
   }, [client, accountId, range, reloadKey]);
 
+  const result =
+    resultEntry && resultEntry.key === requestKey ? resultEntry.output : null;
   const ok = result?.status === "ok" ? result : null;
   const modelColor = useMemo(() => {
     const map = new Map<string, string>();
@@ -823,6 +837,8 @@ export function UsageScreen({ theme, client }: UsageScreenProps) {
   const openSettings = () => client.openSettings("accounts");
   const describeError = (error: Extract<UsageRecordsOutput, { status: "error" }>): string => {
     switch (error.code) {
+      case "no_accounts":
+        return t("usage.errorNoAccounts");
       case "account_missing":
         return t("usage.errorAccountMissing");
       case "settings_invalid":
@@ -841,7 +857,7 @@ export function UsageScreen({ theme, client }: UsageScreenProps) {
   };
   const subtitle = ok
     ? `${ok.workspaceName ?? t("usage.workspaceFallback")} · ${t("usage.updatedAt", {
-        time: formatClockTime(new Date(ok.generatedAt)),
+        time: formatClockTime(new Date(ok.generatedAt), ok.timeZone),
       })}`
     : t("usage.subtitle");
 
@@ -870,9 +886,9 @@ export function UsageScreen({ theme, client }: UsageScreenProps) {
   );
 
   let body: ReactNode;
-  if (settings.status === "loading") {
+  if (accounts === null && !accountsFailed) {
     body = <LoadingCard theme={theme} label={t("usage.loading")} />;
-  } else if (settings.status === "error" || settings.status === "invalid") {
+  } else if (accounts === null) {
     body = (
       <Card theme={theme}>
         <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: "600" }}>
@@ -886,7 +902,7 @@ export function UsageScreen({ theme, client }: UsageScreenProps) {
         </View>
       </Card>
     );
-  } else if (visibleAccounts.length === 0) {
+  } else if (accounts.length === 0) {
     body = (
       <Card theme={theme}>
         <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: "600" }}>
@@ -916,7 +932,10 @@ export function UsageScreen({ theme, client }: UsageScreenProps) {
             onPress={() => setReloadKey((key) => key + 1)}
             primary
           />
-          {result.code === "unauthorized" || result.code === "account_missing" || result.code === "settings_invalid" ? (
+          {result.code === "unauthorized" ||
+          result.code === "no_accounts" ||
+          result.code === "account_missing" ||
+          result.code === "settings_invalid" ? (
             <ActionButton theme={theme} label={t("usage.openSettings")} onPress={openSettings} />
           ) : null}
         </View>
@@ -986,6 +1005,13 @@ export function UsageScreen({ theme, client }: UsageScreenProps) {
             </Text>
           </Card>
         ) : null}
+        {!ok.entriesComplete ? (
+          <Card theme={theme} style={{ borderColor: colors.statusWarning }}>
+            <Text style={{ color: colors.foreground, fontSize: 13 }}>
+              {t("usage.partialNotice", { count: ok.entriesCovered })}
+            </Text>
+          </Card>
+        ) : null}
         {overview}
         {hasUsage ? (
           <>
@@ -1019,8 +1045,12 @@ export function UsageScreen({ theme, client }: UsageScreenProps) {
 
   return (
     <ScrollView
-      style={{ flex: 1 }}
-      contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 48 }}
+      style={{ flex: 1, backgroundColor: colors.surface0 }}
+      contentContainerStyle={{
+        padding: layout.compact ? 16 : 20,
+        gap: 16,
+        paddingBottom: 48,
+      }}
     >
       <View style={{ gap: 4 }}>
         <Text style={{ color: colors.foreground, fontSize: 22, fontWeight: "700" }}>
@@ -1028,11 +1058,11 @@ export function UsageScreen({ theme, client }: UsageScreenProps) {
         </Text>
         <Text style={{ color: colors.foregroundMuted, fontSize: 13 }}>{subtitle}</Text>
       </View>
-      {visibleAccounts.length > 0 ? (
+      {accounts !== null && accounts.length > 0 ? (
         <View style={{ gap: 10 }}>
           {controls}
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            {visibleAccounts.map((account, index) => (
+            {accounts.map((account, index) => (
               <Pill
                 key={account.id}
                 theme={theme}

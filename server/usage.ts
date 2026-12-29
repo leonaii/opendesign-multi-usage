@@ -20,46 +20,49 @@ import {
   normalizeCookie,
   type AccountsSettings,
 } from "../shared/settings.js";
-import { timeoutSignal } from "./timeout.js";
+import { getJson } from "./http.js";
 
 export type SettingsHandle = PluginSettings<typeof accountsSettings.schema>;
 
 const API_BASE = "https://amr-api.open-design.ai/api";
 const WEB_ORIGIN = "https://open-design.ai";
 
+const MAX_TOKEN_VALUE = 1e15;
+const MAX_TEXT_LENGTH = 200;
+
 const creditValueSchema = z.union([
-  z.string().trim().regex(/^\d+$/),
-  z.number().finite().nonnegative(),
+  z.string().trim().max(32).regex(/^\d+$/),
+  z.number().finite().nonnegative().max(MAX_TOKEN_VALUE),
 ]);
 
 const planWindowSchema = z.object({
-  durationSeconds: z.number().int().positive().nullable().optional(),
+  durationSeconds: z.number().int().positive().max(31_536_000).nullable().optional(),
   resetMode: z.enum(["activity_triggered", "anchored_recurring"]).nullable().optional(),
   usedCredits: creditValueSchema,
   limitCredits: creditValueSchema,
   remainingCredits: creditValueSchema.nullable().optional(),
-  windowStart: z.string().nullable().optional(),
-  resetsAt: z.string().nullable().optional(),
+  windowStart: z.string().max(64).nullable().optional(),
+  resetsAt: z.string().max(64).nullable().optional(),
 });
 
 const codingPlanUsageSchema = z.object({
   eligible: z.boolean().nullable().optional(),
-  tier: z.string().nullable().optional(),
-  generatedAt: z.string().nullable().optional(),
-  windows: z.array(planWindowSchema).nullable().optional(),
+  tier: z.string().max(64).nullable().optional(),
+  generatedAt: z.string().max(64).nullable().optional(),
+  windows: z.array(planWindowSchema).max(32).nullable().optional(),
 });
 
 const walletBalanceSchema = z.object({
   balanceUsd: z.union([
-    z.string().trim().regex(/^-?\d+(?:\.\d+)?$/),
+    z.string().trim().max(64).regex(/^-?\d+(?:\.\d+)?$/),
     z.number().finite(),
   ]),
 });
 
 const workspaceSchema = z.object({
-  workspaceId: z.string().min(1),
-  workspaceName: z.string().optional(),
-  workspaceType: z.string().optional(),
+  workspaceId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+  workspaceName: z.string().max(MAX_TEXT_LENGTH).optional(),
+  workspaceType: z.string().max(64).optional(),
 });
 
 type CodingPlanUsage = z.infer<typeof codingPlanUsageSchema>;
@@ -136,14 +139,6 @@ function rejected(status: number): UsageReport {
   return unavailable({ kind: "rejected", status });
 }
 
-async function readJson(response: Response): Promise<unknown> {
-  try {
-    return await response.json();
-  } catch {
-    return null;
-  }
-}
-
 function toIso(value: string | null | undefined): string | null {
   if (!value) return null;
   const parsed = Date.parse(value);
@@ -167,17 +162,16 @@ async function readPlan(
   cookie: string,
   workspaceId: string,
 ): Promise<PlanOutcome> {
-  const response = await fetchApi(url, {
-    headers: headersFor(cookie, workspaceId),
-    signal: timeoutSignal(10_000),
-  });
+  const call = await getJson(fetchApi, url, headersFor(cookie, workspaceId), 10_000);
+  if ("failure" in call) throw new Error("OpenDesign coding plan usage request failed");
+  const response = call.response;
   if (response.status === 401 || response.status === 403) {
     return { kind: "rejected", status: response.status };
   }
   if (!response.ok) {
     throw new Error(`OpenDesign coding plan usage API returned ${response.status}`);
   }
-  const parsed = codingPlanUsageSchema.safeParse(await readJson(response));
+  const parsed = codingPlanUsageSchema.safeParse(call.body);
   if (!parsed.success) throw new Error("OpenDesign coding plan usage response is invalid");
   return { kind: "data", data: parsed.data };
 }
@@ -190,35 +184,39 @@ async function readWallet(
   workspaceId: string,
 ): Promise<number | null> {
   try {
-    const response = await fetchApi(url, {
-      headers: headersFor(cookie, workspaceId),
-      signal: timeoutSignal(10_000),
-    });
+    const call = await getJson(fetchApi, url, headersFor(cookie, workspaceId), 10_000);
+    if ("failure" in call) return null;
+    const response = call.response;
     if (response.status === 401 || response.status === 403) {
       return null;
     }
     if (!response.ok) return null;
-    const parsed = walletBalanceSchema.safeParse(await readJson(response));
+    const parsed = walletBalanceSchema.safeParse(call.body);
     if (!parsed.success) return null;
     const value = parsed.data.balanceUsd;
-    return typeof value === "number" ? value : Number(value);
+    const numeric = typeof value === "number" ? value : Number(value);
+    return Number.isFinite(numeric) ? numeric : null;
   } catch {
     return null;
   }
 }
 
 async function readAccount(cookie: string, fetchApi: typeof fetch): Promise<UsageReport> {
-  const workspaceResponse = await fetchApi(`${API_BASE}/v1/workspaces/current`, {
-    headers: headersFor(cookie),
-    signal: timeoutSignal(8_000),
-  });
+  const workspaceCall = await getJson(
+    fetchApi,
+    `${API_BASE}/v1/workspaces/current`,
+    headersFor(cookie),
+    8_000,
+  );
+  if ("failure" in workspaceCall) throw new Error("OpenDesign workspace request failed");
+  const workspaceResponse = workspaceCall.response;
   if (workspaceResponse.status === 401 || workspaceResponse.status === 403) {
     return rejected(workspaceResponse.status);
   }
   if (!workspaceResponse.ok) {
     throw new Error(`OpenDesign workspace API returned ${workspaceResponse.status}`);
   }
-  const workspaceParsed = workspaceSchema.safeParse(await readJson(workspaceResponse));
+  const workspaceParsed = workspaceSchema.safeParse(workspaceCall.body);
   if (!workspaceParsed.success) throw new Error("OpenDesign workspace response is invalid");
   const workspace = workspaceParsed.data;
   if (workspace.workspaceType && workspace.workspaceType !== "personal") {

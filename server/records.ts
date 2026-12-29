@@ -1,8 +1,11 @@
 import { z } from "zod";
 import type { PluginServerContext, PluginSettings } from "@getpaseo/plugin/server";
 import {
+  usageAccountsRpc,
   usageRecordsInputSchema,
   usageRecordsRpc,
+  type UsageAccountOption,
+  type UsageAccountsOutput,
   type UsageDay,
   type UsageEntry,
   type UsageMetric,
@@ -13,7 +16,7 @@ import {
   type UsageSummary,
 } from "../shared/records.js";
 import { accountsSettings, normalizeCookie } from "../shared/settings.js";
-import { timeoutSignal } from "./timeout.js";
+import { getJson } from "./http.js";
 
 export type RecordsSettingsHandle = PluginSettings<typeof accountsSettings.schema>;
 
@@ -29,51 +32,57 @@ const MAX_ROWS = PAGE_SIZE * MAX_PAGES;
 const MAX_ENTRY_ROWS_RETURNED = 200;
 const REQUEST_TIMEOUT_MS = 15_000;
 const DEADLINE_MS = 25_000;
+const MAX_TOKEN_VALUE = 1e15;
+const MAX_MONEY_VALUE = 1e9;
+const MAX_TEXT_LENGTH = 200;
 
-const numberLikeSchema = z.union([z.string(), z.number(), z.null()]).optional();
+const numberLikeSchema = z
+  .union([z.string().trim().max(64), z.number().finite(), z.null()])
+  .optional();
+const tokenField = z.number().int().nonnegative().max(MAX_TOKEN_VALUE).nullable().optional();
 
 const rawEntrySchema = z.object({
-  id: z.string().min(1),
-  createdAt: z.string(),
-  model: z.string().nullable().optional(),
+  id: z.string().min(1).max(MAX_TEXT_LENGTH),
+  createdAt: z.string().max(64),
+  model: z.string().max(MAX_TEXT_LENGTH).nullable().optional(),
   usageType: z.enum(["design_plan", "payg"]).nullable().optional(),
   amountUsd: numberLikeSchema,
   listChargedUsd: numberLikeSchema,
-  inputTokens: z.number().int().nonnegative().nullable().optional(),
-  outputTokens: z.number().int().nonnegative().nullable().optional(),
-  cacheReadTokens: z.number().int().nonnegative().nullable().optional(),
-  cacheWriteTokens: z.number().int().nonnegative().nullable().optional(),
-  apiKeyName: z.string().nullable().optional(),
+  inputTokens: tokenField,
+  outputTokens: tokenField,
+  cacheReadTokens: tokenField,
+  cacheWriteTokens: tokenField,
+  apiKeyName: z.string().max(MAX_TEXT_LENGTH).nullable().optional(),
 });
 
 type RawEntry = z.infer<typeof rawEntrySchema>;
 
 const usagePageSchema = z.object({
-  entries: z.array(rawEntrySchema),
-  nextCursor: z.string().min(1).optional(),
+  entries: z.array(rawEntrySchema).max(PAGE_SIZE),
+  nextCursor: z.string().min(1).max(1024).optional(),
   hasMore: z.boolean().optional(),
-  totalCount: z.number().int().nonnegative().optional(),
+  totalCount: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
   source: z.enum(["doris", "postgres"]).optional(),
 });
 
 const usageSummaryEnvelopeSchema = z.object({
   source: z.enum(["doris", "postgres"]).optional(),
   summary: z.object({
-    totalRequests: z.number().int().nonnegative(),
-    inputTokens: z.number().int().nonnegative(),
-    outputTokens: z.number().int().nonnegative(),
-    cacheReadTokens: z.number().int().nonnegative(),
-    cacheWriteTokens: z.number().int().nonnegative(),
-    totalTokens: z.number().int().nonnegative(),
-    activeModelsCount: z.number().int().nonnegative(),
+    totalRequests: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    inputTokens: z.number().int().nonnegative().max(MAX_TOKEN_VALUE),
+    outputTokens: z.number().int().nonnegative().max(MAX_TOKEN_VALUE),
+    cacheReadTokens: z.number().int().nonnegative().max(MAX_TOKEN_VALUE),
+    cacheWriteTokens: z.number().int().nonnegative().max(MAX_TOKEN_VALUE),
+    totalTokens: z.number().int().nonnegative().max(MAX_TOKEN_VALUE),
+    activeModelsCount: z.number().int().nonnegative().max(100_000),
   }),
 });
 
 type SummaryEnvelope = z.infer<typeof usageSummaryEnvelopeSchema>;
 
 const workspaceSchema = z.object({
-  workspaceId: z.string().min(1),
-  workspaceName: z.string().nullable().optional(),
+  workspaceId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+  workspaceName: z.string().max(MAX_TEXT_LENGTH).nullable().optional(),
   permissions: z
     .object({
       canViewUsage: z.boolean().optional(),
@@ -97,40 +106,17 @@ function headersFor(cookie: string, workspaceId?: string): Record<string, string
   return headers;
 }
 
-async function readJson(response: Response): Promise<unknown> {
-  try {
-    return await response.json();
-  } catch {
-    return null;
-  }
-}
-
-async function getJson(
-  fetchApi: typeof fetch,
-  url: string,
-  headers: Record<string, string>,
-): Promise<{ response: Response } | { failure: "network" }> {
-  try {
-    const response = await fetchApi(url, {
-      headers,
-      signal: timeoutSignal(REQUEST_TIMEOUT_MS),
-    });
-    return { response };
-  } catch {
-    return { failure: "network" };
-  }
-}
-
 function tokenNumber(value: unknown): number {
   const parsed =
     typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
-  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 0;
+  if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+  return Math.min(Math.floor(parsed), MAX_TOKEN_VALUE);
 }
 
 function moneyNumber(value: unknown): number {
   const parsed =
     typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
-  return Number.isFinite(parsed) ? Math.abs(parsed) : 0;
+  return Number.isFinite(parsed) ? Math.min(Math.abs(parsed), MAX_MONEY_VALUE) : 0;
 }
 
 function roundMoney(value: number): number {
@@ -260,23 +246,65 @@ function roundMetric(metric: UsageMetric): UsageMetric {
   };
 }
 
+function remainingBudget(deadline: number, clock: () => number): number {
+  return deadline - clock();
+}
+
+function requestTimeout(remaining: number): number {
+  return Math.max(1, Math.min(REQUEST_TIMEOUT_MS, remaining));
+}
+
+function hostTimeZone(): string | null {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return typeof zone === "string" && zone.length > 0 && zone.length <= 64 ? zone : null;
+  } catch {
+    return null;
+  }
+}
+
 async function readSummary(
   fetchApi: typeof fetch,
   base: string,
   headers: Record<string, string>,
   fromIso: string | null,
+  deadline: number,
+  clock: () => number,
 ): Promise<{ kind: "ok"; data: SummaryEnvelope } | { kind: "failure"; output: UsageRecordsOutput }> {
+  const remaining = remainingBudget(deadline, clock);
+  if (remaining <= 0) return { kind: "failure", output: fail("network") };
   const query = fromIso ? `?from=${encodeURIComponent(fromIso)}` : "";
-  const call = await getJson(fetchApi, `${base}/billing/usage/summary${query}`, headers);
+  const call = await getJson(
+    fetchApi,
+    `${base}/billing/usage/summary${query}`,
+    headers,
+    requestTimeout(remaining),
+  );
   if ("failure" in call) return { kind: "failure", output: fail("network") };
   const response = call.response;
   if (response.status === 401)
     return { kind: "failure", output: fail("unauthorized", 401) };
   if (response.status === 403) return { kind: "failure", output: fail("forbidden", 403) };
   if (!response.ok) return { kind: "failure", output: fail("http", response.status) };
-  const parsed = usageSummaryEnvelopeSchema.safeParse(await readJson(response));
+  const parsed = usageSummaryEnvelopeSchema.safeParse(call.body);
   if (!parsed.success) return { kind: "failure", output: fail("invalid") };
   return { kind: "ok", data: parsed.data };
+}
+
+export async function listUsageAccounts(
+  settings: RecordsSettingsHandle,
+): Promise<UsageAccountsOutput> {
+  const state = await settings.read();
+  if (state.status !== "ready") return { status: "error", code: "settings_invalid" };
+  const seen = new Set<string>();
+  const accounts: UsageAccountOption[] = [];
+  for (const account of state.values.accounts) {
+    const cookie = normalizeCookie(account.cookie);
+    if (seen.has(cookie)) continue;
+    seen.add(cookie);
+    accounts.push({ id: account.id, label: account.label });
+  }
+  return { status: "ok", accounts };
 }
 
 export async function fetchUsageRecords(
@@ -284,7 +312,9 @@ export async function fetchUsageRecords(
   input: unknown,
   fetchApi: typeof fetch = fetch,
   now: Date = new Date(),
+  clock: () => number = Date.now,
 ): Promise<UsageRecordsOutput> {
+  const deadline = clock() + DEADLINE_MS;
   const parsedInput = usageRecordsInputSchema.safeParse(input);
   if (!parsedInput.success) return fail("invalid");
   const requestedRange = parsedInput.data.range;
@@ -298,10 +328,13 @@ export async function fetchUsageRecords(
   if (!account) return fail("account_missing");
   const cookie = normalizeCookie(account.cookie);
 
+  const workspaceRemaining = remainingBudget(deadline, clock);
+  if (workspaceRemaining <= 0) return fail("network");
   const workspaceCall = await getJson(
     fetchApi,
     `${API_BASE}/v1/workspaces/current`,
     headersFor(cookie),
+    requestTimeout(workspaceRemaining),
   );
   if ("failure" in workspaceCall) return fail("network");
   const workspaceResponse = workspaceCall.response;
@@ -309,7 +342,7 @@ export async function fetchUsageRecords(
     return fail("unauthorized", workspaceResponse.status);
   }
   if (!workspaceResponse.ok) return fail("http", workspaceResponse.status);
-  const workspaceParsed = workspaceSchema.safeParse(await readJson(workspaceResponse));
+  const workspaceParsed = workspaceSchema.safeParse(workspaceCall.body);
   if (!workspaceParsed.success) return fail("invalid");
   const workspace = workspaceParsed.data;
   if (workspace.permissions?.canViewUsage === false) return fail("forbidden", 403);
@@ -320,40 +353,47 @@ export async function fetchUsageRecords(
 
   let effectiveRange: UsageRange = requestedRange;
   let fromIso = rangeFrom(requestedRange, now);
-  let summaryResult = await readSummary(fetchApi, base, headers, fromIso);
+  let summaryResult = await readSummary(fetchApi, base, headers, fromIso, deadline, clock);
   if (summaryResult.kind === "failure") return summaryResult.output;
   // The postgres-backed workspaces only keep 7 days; the console resets its range picker to 7.
   if (requestedRange === "30" && summaryResult.data.source === "postgres") {
     effectiveRange = "7";
     fromIso = null;
-    summaryResult = await readSummary(fetchApi, base, headers, null);
+    summaryResult = await readSummary(fetchApi, base, headers, null, deadline, clock);
     if (summaryResult.kind === "failure") return summaryResult.output;
   }
 
   const rawEntries: RawEntry[] = [];
   let source: "doris" | "postgres" | null = summaryResult.data.source ?? null;
   let cursor: string | undefined;
-  let fetched = 0;
   let complete = false;
   let totalCount: number | undefined;
-  const deadline = Date.now() + DEADLINE_MS;
 
   for (let page = 0; page < MAX_PAGES; page++) {
+    const remaining = remainingBudget(deadline, clock);
+    if (remaining <= 0) break;
     const params = new URLSearchParams();
     params.set("limit", String(PAGE_SIZE));
     if (cursor) params.set("cursor", cursor);
     if (fromIso) params.set("from", fromIso);
-    const call = await getJson(fetchApi, `${base}/billing/usage?${params.toString()}`, headers);
+    const call = await getJson(
+      fetchApi,
+      `${base}/billing/usage?${params.toString()}`,
+      headers,
+      requestTimeout(remaining),
+    );
     if ("failure" in call) return fail("network");
     const response = call.response;
     if (response.status === 401) return fail("unauthorized", 401);
     if (response.status === 403) return fail("forbidden", 403);
     if (!response.ok) return fail("http", response.status);
-    const parsedPage = usagePageSchema.safeParse(await readJson(response));
+    const parsedPage = usagePageSchema.safeParse(call.body);
     if (!parsedPage.success) return fail("invalid");
     const payload = parsedPage.data;
-    rawEntries.push(...payload.entries);
-    fetched += payload.entries.length;
+    for (const entry of payload.entries) {
+      if (rawEntries.length >= MAX_ROWS) break;
+      rawEntries.push(entry);
+    }
     if (payload.source) source = payload.source;
     if (payload.totalCount !== undefined) totalCount = payload.totalCount;
     const hasMore = payload.hasMore === true;
@@ -363,15 +403,17 @@ export async function fetchUsageRecords(
       break;
     }
     if (!cursor) break;
-    if (fetched >= MAX_ROWS) break;
-    if (Date.now() > deadline) break;
+    if (rawEntries.length >= MAX_ROWS) break;
   }
-  if (totalCount !== undefined && fetched >= totalCount) complete = true;
+  if (totalCount !== undefined && rawEntries.length >= totalCount) complete = true;
 
-  const flatEntries = rawEntries.map(flattenEntry);
+  const axis = buildAxis(effectiveRange, fromIso, now);
+  const axisDates = new Set(axis);
+  const flatEntries = rawEntries
+    .map(flattenEntry)
+    .filter((entry) => entry.dateKey !== null && axisDates.has(entry.dateKey));
 
   const modelTotals = new Map<string, UsageMetric>();
-  const axis = buildAxis(effectiveRange, fromIso, now);
   const dayTotals = new Map<string, UsageMetric>();
   const dayModels = new Map<string, Map<string, UsageMetric>>();
   for (const date of axis) {
@@ -453,6 +495,7 @@ export async function fetchUsageRecords(
     requestedRange,
     effectiveRange,
     generatedAt: now.toISOString(),
+    timeZone: hostTimeZone(),
     source,
     entriesCovered: flatEntries.length,
     entriesComplete: complete,
@@ -468,5 +511,18 @@ export function registerUsageRecords(
   server: PluginServerContext,
   settings: RecordsSettingsHandle,
 ): void {
-  server.handle(usageRecordsRpc, (input) => fetchUsageRecords(settings, input));
+  const inFlight = new Map<string, Promise<UsageRecordsOutput>>();
+  server.handle(usageRecordsRpc, (input) => {
+    const parsed = usageRecordsInputSchema.safeParse(input);
+    if (!parsed.success) return fetchUsageRecords(settings, input);
+    const key = `${parsed.data.accountId}\0${parsed.data.range}`;
+    const existing = inFlight.get(key);
+    if (existing) return existing;
+    const promise = fetchUsageRecords(settings, input).finally(() => {
+      if (inFlight.get(key) === promise) inFlight.delete(key);
+    });
+    inFlight.set(key, promise);
+    return promise;
+  });
+  server.handle(usageAccountsRpc, () => listUsageAccounts(settings));
 }

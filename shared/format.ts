@@ -37,16 +37,53 @@ export function formatShortDate(dateKey: string): string {
   return dateKey.length >= 10 ? dateKey.slice(5, 10) : dateKey;
 }
 
-/** Local "MM-DD HH:mm" for a usage record timestamp. */
-export function formatEntryDateTime(iso: string | null): string {
+type DateParts = { month: string; day: string; hour: string; minute: string; second: string };
+
+function zonedParts(date: Date, timeZone: string | null | undefined): DateParts {
+  const fallback: DateParts = {
+    month: pad2(date.getMonth() + 1),
+    day: pad2(date.getDate()),
+    hour: pad2(date.getHours()),
+    minute: pad2(date.getMinutes()),
+    second: pad2(date.getSeconds()),
+  };
+  if (!timeZone) return fallback;
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(date);
+    const pick = (type: Intl.DateTimeFormatPartTypes) =>
+      parts.find((part) => part.type === type)?.value;
+    const month = pick("month");
+    const day = pick("day");
+    const hour = pick("hour");
+    const minute = pick("minute");
+    const second = pick("second");
+    if (!month || !day || !hour || !minute || !second) return fallback;
+    return { month, day, hour: hour === "24" ? "00" : hour, minute, second };
+  } catch {
+    return fallback;
+  }
+}
+
+/** "MM-DD HH:mm" for a usage record timestamp in the daemon host's time zone. */
+export function formatEntryDateTime(iso: string | null, timeZone?: string | null): string {
   if (!iso) return "—";
   const date = new Date(iso);
   if (!Number.isFinite(date.getTime())) return "—";
-  return `${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+  const parts = zonedParts(date, timeZone);
+  return `${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
 }
 
-/** Local "HH:mm:ss" used for the last-updated stamp. */
-export function formatClockTime(date: Date): string {
+/** "HH:mm:ss" used for the last-updated stamp in the daemon host's time zone. */
+export function formatClockTime(date: Date, timeZone?: string | null): string {
   if (!Number.isFinite(date.getTime())) return "—";
-  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
+  const parts = zonedParts(date, timeZone);
+  return `${parts.hour}:${parts.minute}:${parts.second}`;
 }

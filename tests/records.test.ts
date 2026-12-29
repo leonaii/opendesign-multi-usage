@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { fetchUsageRecords, type RecordsSettingsHandle } from "../server/records.js";
+import {
+  fetchUsageRecords,
+  listUsageAccounts,
+  type RecordsSettingsHandle,
+} from "../server/records.js";
 import { usageRecordsInputSchema } from "../shared/records.js";
 import {
+  formatClockTime,
   formatCompact,
+  formatEntryDateTime,
   formatPercent,
   formatShortDate,
   formatUsd,
@@ -78,7 +84,7 @@ function entry(overrides: Record<string, unknown> = {}) {
   };
 }
 
-type Call = { url: string; headers: Record<string, string> };
+type Call = { url: string; headers: Record<string, string>; redirect?: string };
 
 function mockApi(routes: {
   current?: () => Response;
@@ -88,7 +94,11 @@ function mockApi(routes: {
   const calls: Call[] = [];
   const fetchApi = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    calls.push({ url, headers: (init?.headers ?? {}) as Record<string, string> });
+    calls.push({
+      url,
+      headers: (init?.headers ?? {}) as Record<string, string>,
+      redirect: init?.redirect,
+    });
     if (url === `${BASE}/v1/workspaces/current`) {
       return (routes.current ?? (() => json(WORKSPACE)))();
     }
@@ -152,7 +162,7 @@ describe("OpenDesign usage records", () => {
     expect(result.requestedRange).toBe("7");
     expect(result.effectiveRange).toBe("7");
     expect(result.source).toBe("doris");
-    expect(result.entriesCovered).toBe(4);
+    expect(result.entriesCovered).toBe(3);
     expect(result.entriesComplete).toBe(true);
     expect(result.costUsd).toBe(1);
     expect(result.summary).toEqual(summaryPayload().summary);
@@ -160,7 +170,6 @@ describe("OpenDesign usage records", () => {
     expect(result.models.map((model) => [model.model, model.requests, model.totalTokens, model.costUsd])).toEqual([
       ["deepseek-v4.1-flash", 2, 1550, 0.7],
       ["minimax-m3.1-flash", 1, 220, 0.3],
-      ["", 1, 15, 0],
     ]);
     expect(result.models[0]).toMatchObject({
       inputTokens: 1400,
@@ -184,10 +193,18 @@ describe("OpenDesign usage records", () => {
       ["minimax-m3.1-flash", 220],
     ]);
 
-    expect(result.entries.map((row) => row.id)).toEqual(["e1", "e3", "e2", "e4"]);
-    expect(result.entries[3]).toMatchObject({ model: null, usageType: null, costUsd: 0 });
+    // The Dec 20 record falls outside the 7-day axis and is excluded everywhere, so the
+    // daily totals and model totals describe the same set of records.
+    expect(result.entries.map((row) => row.id)).toEqual(["e1", "e3", "e2"]);
+    expect(result.entries[2]).toMatchObject({ model: "deepseek-v4.1-flash", usageType: "payg", costUsd: 0.2 });
     expect(result.entries[0]?.createdAt).toBe(local(29, 10));
+    const dayTokens = result.days.reduce((sum, day) => sum + day.totalTokens, 0);
+    const modelTokens = result.models.reduce((sum, model) => sum + model.totalTokens, 0);
+    const dayCost = result.days.reduce((sum, day) => sum + day.costUsd, 0);
+    expect(dayTokens).toBe(modelTokens);
+    expect(dayCost).toBeCloseTo(result.costUsd, 6);
 
+    expect(calls.every((call) => call.redirect === "error")).toBe(true);
     expect(calls[0]?.headers).toMatchObject({ Cookie: "session=secret" });
     expect(calls[0]?.headers["x-vela-workspace-id"]).toBeUndefined();
     expect(calls[1]?.headers["x-vela-workspace-id"]).toBe("ws_personal");
@@ -244,6 +261,124 @@ describe("OpenDesign usage records", () => {
     expect(result.entriesCovered).toBe(2);
     expect(result.entriesComplete).toBe(true);
     expect(result.entries.map((row) => row.id)).toEqual(["e1", "e2"]);
+  });
+
+  it("stops paging at the 1,000-row budget", async () => {
+    const settings = ready([{ id: "acct_a", label: "Personal", cookie: "session=x" }]);
+    let pages = 0;
+    const { fetchApi } = mockApi({
+      usage: () => {
+        pages += 1;
+        const entries = Array.from({ length: 50 }, (_, index) =>
+          entry({ id: `p${pages}-${index}`, createdAt: local(29, 10, index % 60) }),
+        );
+        return json(
+          usagePayload({ entries, hasMore: true, nextCursor: `cur${pages}`, totalCount: 5000 }),
+        );
+      },
+    });
+    const result = await fetchUsageRecords(settings, { accountId: "acct_a", range: "7" }, fetchApi, NOW);
+    if (result.status !== "ok") throw new Error(`expected ok, got ${result.code}`);
+    expect(pages).toBe(20);
+    expect(result.entriesCovered).toBe(1000);
+    expect(result.entriesComplete).toBe(false);
+    expect(result.entries).toHaveLength(200);
+  });
+
+  it("stops paging when the refresh deadline expires", async () => {
+    const settings = ready([{ id: "acct_a", label: "Personal", cookie: "session=x" }]);
+    let clock = 1_000_000;
+    const usageUrls: string[] = [];
+    const { fetchApi, calls } = mockApi({
+      usage: (url) => {
+        usageUrls.push(url);
+        clock += 30_000;
+        return json(
+          usagePayload({
+            entries: [entry()],
+            hasMore: true,
+            nextCursor: "next",
+            totalCount: 2,
+          }),
+        );
+      },
+    });
+    const result = await fetchUsageRecords(
+      settings,
+      { accountId: "acct_a", range: "7" },
+      fetchApi,
+      NOW,
+      () => clock,
+    );
+    if (result.status !== "ok") throw new Error(`expected ok, got ${result.code}`);
+    expect(usageUrls).toHaveLength(1);
+    expect(calls).toHaveLength(3);
+    expect(result.entriesCovered).toBe(1);
+    expect(result.entriesComplete).toBe(false);
+  });
+
+  it("rejects oversized pages, invalid workspace ids and oversized bodies", async () => {
+    const settings = ready([{ id: "acct_a", label: "Personal", cookie: "session=x" }]);
+
+    const tooManyEntries = await fetchUsageRecords(
+      settings,
+      { accountId: "acct_a", range: "7" },
+      mockApi({
+        usage: () =>
+          json(
+            usagePayload({
+              entries: Array.from({ length: 51 }, (_, index) => entry({ id: `e${index}` })),
+            }),
+          ),
+      }).fetchApi,
+      NOW,
+    );
+    expect(tooManyEntries).toEqual({ status: "error", code: "invalid" });
+
+    const badWorkspace = await fetchUsageRecords(
+      settings,
+      { accountId: "acct_a", range: "7" },
+      mockApi({
+        current: () => json({ ...WORKSPACE, workspaceId: "../escape" }),
+      }).fetchApi,
+      NOW,
+    );
+    expect(badWorkspace).toEqual({ status: "error", code: "invalid" });
+
+    const hugeBody = await fetchUsageRecords(
+      settings,
+      { accountId: "acct_a", range: "7" },
+      mockApi({
+        usage: () =>
+          new Response("{}", {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "content-length": String(4 * 1024 * 1024),
+            },
+          }),
+      }).fetchApi,
+      NOW,
+    );
+    expect(hugeBody).toEqual({ status: "error", code: "invalid" });
+  });
+
+  it("lists deduplicated accounts without returning cookies", async () => {
+    const settings = ready([
+      { id: "acct_a", label: "Personal", cookie: "Cookie: session=secret-a" },
+      { id: "acct_b", label: "Work", cookie: "session=secret-b" },
+      { id: "acct_c", label: "Duplicate", cookie: "session=secret-a" },
+    ]);
+    const output = await listUsageAccounts(settings);
+    expect(output).toEqual({
+      status: "ok",
+      accounts: [
+        { id: "acct_a", label: "Personal" },
+        { id: "acct_b", label: "Work" },
+      ],
+    });
+    expect(JSON.stringify(output)).not.toContain("secret-a");
+    expect(JSON.stringify(output)).not.toContain("secret-b");
   });
 
   it("marks statistics incomplete when the server stops returning a cursor", async () => {
@@ -398,5 +533,10 @@ describe("OpenDesign usage records", () => {
     expect(formatPercent(1, 200)).toBe("0.5%");
     expect(formatPercent(1, 0)).toBe("0%");
     expect(formatShortDate("2026-12-16")).toBe("12-16");
+    expect(formatEntryDateTime("2026-12-29T16:30:00.000Z", "UTC")).toBe("12-29 16:30");
+    expect(formatEntryDateTime("2026-12-29T16:30:00.000Z", "Asia/Shanghai")).toBe("12-30 00:30");
+    expect(formatEntryDateTime("bad", "UTC")).toBe("—");
+    expect(formatClockTime(new Date("2026-12-29T16:30:05.000Z"), "UTC")).toBe("16:30:05");
+    expect(formatClockTime(new Date("2026-12-29T16:30:05.000Z"), "Asia/Shanghai")).toBe("00:30:05");
   });
 });

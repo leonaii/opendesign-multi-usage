@@ -138,7 +138,11 @@ function AccountsEditor({
     const fail = (message: string) => {
       setEditor((current) => (current ? { ...current, error: message } : current));
     };
-    if (editor.mode === "edit" && !existing) return fail(t("settings.errorCookieRequired"));
+    if (editor.mode === "edit" && !existing) {
+      setEditor(null);
+      setNotice(t("settings.errorAccountRemoved"));
+      return;
+    }
     const label = editor.label.trim();
     if (label.length > 80) return fail(t("settings.errorLabelTooLong"));
     const typedCookie = normalizeCookie(editor.cookie);

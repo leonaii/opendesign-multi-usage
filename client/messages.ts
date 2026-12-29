@@ -59,6 +59,7 @@ const en = {
     errorCookieTooLong: "Cookie header is too long. Copy only the Cookie request header.",
     errorCookieInvalid: "Cookie must be a single line copied from the Cookie request header.",
     errorCookieDuplicate: "This console session has already been added.",
+    errorAccountRemoved: "This account was removed in another client. The editor was closed.",
     removed: "Account removed and saved. Refresh Usage to update the cards.",
     added: "Account added and saved. Refresh Usage to fetch its quota.",
     updated: "Account updated and saved. Refresh Usage to fetch its quota.",
@@ -73,7 +74,7 @@ const en = {
     dataSection: "Data and network",
     dataLabel: "What the plugin stores and sends",
     dataHint:
-      "The plugin stores the console Cookie in the daemon host's plugin settings and sends it only to amr-api.open-design.ai to read Design Plan usage and wallet balance.",
+      "The plugin stores the console Cookie in the daemon host's plugin settings (shared with authorized Paseo clients for this settings page) and sends it only to amr-api.open-design.ai to read Design Plan usage, wallet balance and usage records.",
     maskZero: "••••••••",
   },
   usage: {
@@ -86,6 +87,8 @@ const en = {
     refreshing: "Refreshing…",
     updatedAt: "Updated {{time}}",
     rangeFallback: "This workspace's data source keeps only 7 days; showing the last 7 days.",
+    partialNotice:
+      "This range has more records than this page loads. Charts, model details and usage details cover the {{count}} loaded records; the overview cards come from the console summary.",
     openSettings: "Open plugin settings",
     loading: "Loading usage…",
     noAccountsTitle: "No OpenDesign accounts yet",
@@ -133,8 +136,10 @@ const en = {
     emptyTitle: "No usage in this range",
     emptyHint: "Once this workspace makes model calls, the statistics appear here.",
     footer:
-      "Data comes from the OpenDesign console usage records of this workspace. Days and times use this device's time zone.",
+      "Data comes from the OpenDesign console usage records of this workspace. Days and times use the daemon host's time zone.",
     errorTitle: "Could not load usage details",
+    errorNoAccounts:
+      "No OpenDesign accounts are configured. Add a console Cookie in the plugin settings.",
     errorUnauthorized:
       "The console session is missing or expired. Copy a fresh Cookie header and update the account in settings.",
     errorForbidden: "This workspace membership cannot view usage details.",
@@ -205,6 +210,7 @@ const zhCN = {
     errorCookieTooLong: "Cookie 请求头太长，请只复制 Cookie 请求头本身。",
     errorCookieInvalid: "Cookie 必须是从请求头复制的单行文本。",
     errorCookieDuplicate: "这个控制台会话已经添加过了。",
+    errorAccountRemoved: "该账号已在其他客户端移除，编辑框已关闭。",
     removed: "账号已移除并保存。刷新 Usage 可更新卡片。",
     added: "账号已添加并保存。刷新 Usage 可获取额度。",
     updated: "账号已更新并保存。刷新 Usage 可获取额度。",
@@ -218,7 +224,7 @@ const zhCN = {
     dataSection: "数据与网络",
     dataLabel: "插件保存和发送的内容",
     dataHint:
-      "插件会把控制台 Cookie 保存在当前 daemon 主机的插件设置中，并且只发送到 amr-api.open-design.ai，用于查询 Design Plan 计划用量和钱包余额。",
+      "插件会把控制台 Cookie 保存在当前 daemon 主机的插件设置中（会提供给有权限的 Paseo 客户端用于显示本设置页），并且只发送到 amr-api.open-design.ai，用于查询 Design Plan 计划用量、钱包余额和用量明细。",
     maskZero: "••••••••",
   },
   usage: {
@@ -231,6 +237,8 @@ const zhCN = {
     refreshing: "刷新中…",
     updatedAt: "更新于 {{time}}",
     rangeFallback: "当前工作区的数据源仅保留 7 天数据，已显示最近 7 天。",
+    partialNotice:
+      "该时间范围的记录超过页面加载上限：图表、按模型明细和用量明细只覆盖已加载的 {{count}} 条记录；概览卡来自控制台汇总。",
     openSettings: "打开插件设置",
     loading: "正在加载用量…",
     noAccountsTitle: "还没有 OpenDesign 账号",
@@ -277,8 +285,9 @@ const zhCN = {
     unknownModel: "未注明模型",
     emptyTitle: "当前时间范围内没有用量",
     emptyHint: "该工作区产生模型调用后，这里会显示统计。",
-    footer: "数据来自该工作区的 OpenDesign 控制台用量记录；日期和时间按当前设备时区显示。",
+    footer: "数据来自该工作区的 OpenDesign 控制台用量记录；日期和时间按 daemon 主机时区显示。",
     errorTitle: "无法加载用量明细",
+    errorNoAccounts: "还没有配置 OpenDesign 账号，请在插件设置中添加控制台 Cookie。",
     errorUnauthorized:
       "控制台会话不存在或已过期。请重新复制 Cookie 请求头并在设置中更新账号。",
     errorForbidden: "当前工作区成员没有查看用量明细的权限。",

@@ -1,14 +1,15 @@
-/** A request signal that aborts after the given budget without requiring DOM timeout types. */
-export function timeoutSignal(ms: number): AbortSignal {
+export interface TimeoutHandle {
+  signal: AbortSignal;
+  dispose(): void;
+}
+
+/** A request signal that aborts after the given budget; dispose clears the timer. */
+export function timeoutSignal(ms: number): TimeoutHandle {
   const controller = new AbortController();
-  const timer: unknown = setTimeout(() => controller.abort(), ms);
-  if (
-    typeof timer === "object" &&
-    timer !== null &&
-    "unref" in timer &&
-    typeof timer.unref === "function"
-  ) {
-    timer.unref();
-  }
-  return controller.signal;
+  const timer = setTimeout(() => controller.abort(), Math.max(1, ms));
+  timer.unref?.();
+  return {
+    signal: controller.signal,
+    dispose: () => clearTimeout(timer),
+  };
 }
