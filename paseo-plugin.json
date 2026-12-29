@@ -1,14 +1,14 @@
 {
   "id": "opendesign-multi-usage",
   "name": "OpenDesign Multi Usage",
-  "description": "Show OpenDesign Design Plan usage and wallet balance in Paseo Usage for one or more console sessions. Includes a settings page.",
+  "description": "Show OpenDesign Design Plan usage and wallet balance in Paseo Usage for one or more console sessions, and open a sidebar page with usage records and token statistics. Includes a settings page.",
   "requirements": {
     "paseo": ">=0.22.4"
   },
   "translations": {
     "zh-CN": {
       "name": "OpenDesign 多账号用量",
-      "description": "在 Paseo Usage 中显示一个或多个 OpenDesign 控制台会话的 Design Plan 计划用量与钱包余额，并提供账号设置页。"
+      "description": "在 Paseo Usage 中显示一个或多个 OpenDesign 控制台会话的 Design Plan 计划用量与钱包余额，并在侧栏提供用量明细与 Token 统计页面；同时提供账号设置页。"
     }
   }
 }

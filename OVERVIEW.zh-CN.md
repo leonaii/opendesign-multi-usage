@@ -1,4 +1,16 @@
-OpenDesign Multi Usage 在 Paseo 的 Usage 视图和侧栏摘要中，分别显示一个或多个 OpenDesign Cloud 控制台会话的 Design Plan 计划用量与钱包余额。每个账号在 OpenDesign 下显示自己的卡片。插件还提供一个账号设置页。
+OpenDesign Multi Usage 在 Paseo 的 Usage 视图和侧栏摘要中，分别显示一个或多个 OpenDesign Cloud 控制台会话的 Design Plan 计划用量与钱包余额。每个账号在 OpenDesign 下显示自己的卡片。插件还提供一个账号设置页、侧栏顶部的 **OpenDesign 用量** 菜单和整页的用量明细与统计页面。
+
+## 用量页面
+
+侧栏顶部的 **OpenDesign 用量** 菜单（也可以在命令中心打开）会为所选账号和 7 天 / 30 天范围打开一个页面，包含：
+
+- 概览卡片：请求数、总/输入/输出/缓存读取/缓存写入 Tokens、估算费用和活跃模型数。
+- 按模型用量分布：每日按模型堆叠图，支持 总量 / 输入 / 输出 / 缓存 切换，并列出各模型总量和占比。
+- 每日趋势（总 Tokens）：可点击的每日柱状图，下方显示所选日期的摘要。
+- 按模型明细：每个模型的请求数、Tokens 与费用表格，按费用从高到低排序。
+- 用量明细：最新的调用记录，包含时间、模型、Tokens、计费类型和费用；最多显示最新 200 条，每次可再展开 50 条。
+
+页面通过插件 RPC 在 daemon 主机上调用控制台自己的用量记录接口。每次刷新最多拉取 1,000 条明细（最多 20 页 × 50 条）用于模型和每日统计；概览中的请求数和 Tokens 来自汇总接口。数据源为 `postgres` 的工作区只保留 7 天数据，选择 30 天时会回退为 7 天并给出提示。页面需要工作区成员具备查看用量的权限，没有权限时会提示无法查看。
 
 ## 设置
 
@@ -13,7 +25,8 @@ Design Plan 用量按会话当前活动工作区读取，且只支持个人工�
 ## 数据与网络
 
 - 每个控制台 Cookie 请求头保存在 daemon 主机的插件设置文件 `$PASEO_HOME/plugin-settings/opendesign-multi-usage/accounts.json` 中，并在设置界面中遮挡显示。Cookie 不会写入报告或日志；报告输入只包含账号 ID 和 12 位 SHA-256 指纹。
-- 插件会请求 `https://amr-api.open-design.ai/api/v1/workspaces/current`，然后请求 `https://amr-api.open-design.ai/api/v1/workspaces/{workspaceId}/billing/coding-plan-usage` 和 `https://amr-api.open-design.ai/api/v1/workspaces/{workspaceId}/wallet/balance`，请求头携带 Cookie、`Origin: https://open-design.ai` 和放在 `x-vela-workspace-id` 中的工作区 ID。不会向其他地址发送数据。
+- 插件会请求 `https://amr-api.open-design.ai/api/v1/workspaces/current`，然后请求 `https://amr-api.open-design.ai/api/v1/workspaces/{workspaceId}/billing/coding-plan-usage` 和 `https://amr-api.open-design.ai/api/v1/workspaces/{workspaceId}/wallet/balance`，请求头携带 Cookie、`Origin: https://open-design.ai` 和放在 `x-vela-workspace-id` 中的工作区 ID。用量页面还会以相同的请求头（附加 `limit`、`cursor`、`from` 查询参数）请求 `https://amr-api.open-design.ai/api/v1/workspaces/{workspaceId}/billing/usage/summary` 和 `https://amr-api.open-design.ai/api/v1/workspaces/{workspaceId}/billing/usage`。不会向其他地址发送数据。
+- 用量页面通过插件 RPC 在 daemon 主机上发起这些请求；Cookie 不会到达 Paseo 客户端，也不会包含在返回数据中。
 - 插件不读取其他文件，不启动子进程，没有运行时 npm 依赖，也不需要构建步骤。
 
 ## 刷新时机
@@ -24,4 +37,5 @@ Paseo 客户端约每 5 分钟在侧栏显示用量摘要时轮询一次。本�
 
 - 只读取每个控制台会话的当前工作区；在 OpenDesign Cloud 切换工作区会改变下次刷新读取的内容。
 - 没有生效 Design Plan 的套餐只会显示钱包余额；接口未返回余额时显示无可用额度的提示。
-- 设置页和账号卡片只使用 Paseo 内置组件；界面仅提供英文和简体中文翻译。
+- 用量页面显示的是会话当前活动工作区的数据。费用按已加载的明细记录汇总（口径与控制台一致：Design Plan 按原价，按量付费按实付金额）；时间范围内记录超过 1,000 条时，页面会标注费用不完整，模型和每日图表也只覆盖已加载的记录。
+- 设置页、账号卡片和用量页面只使用 Paseo 内置组件，界面仅提供英文和简体中文翻译。

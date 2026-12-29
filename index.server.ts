@@ -2,6 +2,7 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { accountInputSchema } from "./shared/input.js";
 import { accountsSettings } from "./shared/settings.js";
 import { discoverAccounts, fetchAccountUsage } from "./server/usage.js";
+import { registerUsageRecords } from "./server/records.js";
 
 // Paseo polls every five minutes and caches automatic sources for five minutes by default.
 // A one-minute source cache lets a reopened Usage view or a manual refresh pick up newer readings
@@ -19,5 +20,6 @@ export default function contribute(server: PluginServerContext) {
     discover: () => discoverAccounts(settings),
     fetch: (input) => fetchAccountUsage(settings, input),
   });
+  registerUsageRecords(server, settings);
   return () => {};
 }

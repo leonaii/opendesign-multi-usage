@@ -1,4 +1,16 @@
-OpenDesign Multi Usage shows the OpenDesign Design Plan usage and wallet balance of one or more OpenDesign Cloud console sessions as separate accounts in Paseo's Usage view and sidebar summary. Each account appears with its own cards under OpenDesign. The plugin adds an Accounts settings page.
+OpenDesign Multi Usage shows the OpenDesign Design Plan usage and wallet balance of one or more OpenDesign Cloud console sessions as separate accounts in Paseo's Usage view and sidebar summary. Each account appears with its own cards under OpenDesign. The plugin adds an Accounts settings page, a top-of-sidebar **OpenDesign Usage** menu entry and a full usage page.
+
+## Usage page
+
+The **OpenDesign Usage** sidebar entry (also available from the Command Center) opens a screen for the selected account and a 7-day or 30-day range. It shows:
+
+- Overview cards: requests, total/input/output/cache-read/cache-write tokens, estimated cost and active models.
+- Usage by model: a stacked daily chart per model with a Total / Input / Output / Cache metric switch, plus per-model totals and share.
+- Daily trend of total tokens: clickable daily bars with the selected day's summary.
+- Model details: a table of requests, tokens and cost per model, sorted by cost.
+- Usage details: the latest company records with time, model, tokens, usage type and cost; the list shows up to 200 latest records and can reveal them 50 at a time.
+
+The page loads from the console's own Usage Records endpoints through the plugin's RPC on the daemon host. At most 1,000 records are fetched (up to 20 pages of 50) per refresh for the model and daily statistics; the overview's request/token counts come from the summary endpoint. Workspaces whose console data source is `postgres` only keep 7 days, so a 30-day request falls back to 7 days with a notice. The page needs the workspace membership permission to view usage; without it the page reports the missing permission.
 
 ## Setup
 
@@ -13,7 +25,8 @@ Design Plan usage is read for the active personal workspace of the session. If t
 ## Data and network
 
 - Each console Cookie header is stored in the daemon host's plugin settings file `$PASEO_HOME/plugin-settings/opendesign-multi-usage/accounts.json` and is masked in the settings UI. It is not written to reports or logs; report inputs carry only the account ID and a 12-character SHA-256 fingerprint.
-- The plugin requests `https://amr-api.open-design.ai/api/v1/workspaces/current`, then `https://amr-api.open-design.ai/api/v1/workspaces/{workspaceId}/billing/coding-plan-usage` and `https://amr-api.open-design.ai/api/v1/workspaces/{workspaceId}/wallet/balance` with the Cookie header, `Origin: https://open-design.ai` and the workspace ID in `x-vela-workspace-id`. Nothing else is sent over the network.
+- The plugin requests `https://amr-api.open-design.ai/api/v1/workspaces/current`, then `https://amr-api.open-design.ai/api/v1/workspaces/{workspaceId}/billing/coding-plan-usage` and `https://amr-api.open-design.ai/api/v1/workspaces/{workspaceId}/wallet/balance` with the Cookie header, `Origin: https://open-design.ai` and the workspace ID in `x-vela-workspace-id`. The usage page additionally requests `https://amr-api.open-design.ai/api/v1/workspaces/{workspaceId}/billing/usage/summary` and `https://amr-api.open-design.ai/api/v1/workspaces/{workspaceId}/billing/usage` with the same headers (plus `limit`, `cursor` and `from` query parameters). Nothing else is sent over the network.
+- The usage page calls these endpoints on the daemon host through the plugin's RPC; the Cookie never reaches the Paseo client and is not included in the returned data.
 - The plugin reads no other files and starts no subprocesses. It has no runtime npm dependencies and no build step.
 
 ## Refresh behavior
@@ -24,4 +37,5 @@ Paseo's client polls usage about every five minutes while the sidebar usage summ
 
 - Only the active workspace of each console session is read; switching workspaces in OpenDesign Cloud changes what the next refresh reads.
 - Plans without an active Design Plan show only the wallet balance, or a no-quota message when no balance is returned.
-- The settings page and account cards use built-in Paseo components; the interface is translated for English and Simplified Chinese only.
+- The usage page shows data for the active workspace of the session. Cost is summed from the loaded detail records (following the console display convention: Design Plan at list price, pay-as-you-go at the charged amount); when a range holds more than 1,000 records the page marks the cost as partial and the model/day charts only cover the loaded records.
+- The settings page, account cards and usage page use built-in Paseo components and are translated for English and Simplified Chinese only.
