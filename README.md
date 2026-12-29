@@ -72,10 +72,10 @@ Screenshots are captured from the running Paseo desktop app in English.
 - Duplicate console sessions cannot be added in settings; if duplicates already exist in the settings file, the first entry is used and the rest are ignored without hiding every account.
 - Endpoint reference: `GET https://amr-api.open-design.ai/api/v1/workspaces/current`, `GET /api/v1/workspaces/{workspaceId}/billing/coding-plan-usage`, `GET /api/v1/workspaces/{workspaceId}/wallet/balance`, `GET /api/v1/workspaces/{workspaceId}/billing/usage` and `GET /api/v1/workspaces/{workspaceId}/billing/usage/summary`.
 - The **OpenDesign Usage** page needs the workspace membership permission to view usage (`canViewUsage`); when it is missing, the page reports that this workspace cannot view usage details. A workspace backed by the console's `postgres` source keeps only 7 days; choosing 30 days then falls back to 7 days with a notice.
-- Overview cards (requests, tokens, active models) come from the console summary endpoint. Cost, model details, charts and usage records are computed from the detail records loaded in that refresh (at most 1,000 records across up to 20 pages of 50; the record list shows the latest 200). When more records exist, the page shows a partial-data notice and marks the cost as partial.
+- Overview cards (requests, tokens, active models) come from the console summary endpoint. Cost, model details, charts and usage records are computed from the detail records loaded in that refresh (at most 1,000 records across up to 20 pages of 50; the record list shows the latest 200). When more records exist or the refresh reaches its 25-second budget, the page shows a partial-data notice and marks the cost as partial.
 - Cost follows the console display convention: Design Plan records use the list price (`listChargedUsd`, falling back to `amountUsd`), pay-as-you-go records use the charged `amountUsd`. Total tokens follow the summary convention (`inputTokens + outputTokens`, where `inputTokens` already includes cache reads and writes). Records outside the selected day range are excluded from model, cost and daily totals. Day buckets and displayed times use the daemon host's time zone.
 
-中文补充：设置页不允许添加重复的控制台会话；如果设置文件里已经存在重复会话，只使用第一条，其余会被忽略，不会导致所有账号消失。记录超过加载上限时，页面会显示数据不完整提示；费用、图表和明细只覆盖已加载的记录。日期和时间按 daemon 主机时区显示。
+中文补充：设置页不允许添加重复的控制台会话；如果设置文件里已经存在重复会话，只使用第一条，其余会被忽略，不会导致所有账号消失。记录超过加载上限或刷新达到时间预算时，页面会显示数据不完整提示；费用、图表和明细只覆盖已加载的记录。日期和时间按 daemon 主机时区显示。
 
 ## Data and permissions / 数据与权限
 

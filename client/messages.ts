@@ -88,7 +88,7 @@ const en = {
     updatedAt: "Updated {{time}}",
     rangeFallback: "This workspace's data source keeps only 7 days; showing the last 7 days.",
     partialNotice:
-      "This range has more records than this page loads. Charts, model details and usage details cover the {{count}} loaded records; the overview cards come from the console summary.",
+      "The records loaded for this range are incomplete ({{count}} loaded). Charts, model details and usage details cover only the loaded records; the overview cards come from the console summary.",
     openSettings: "Open plugin settings",
     loading: "Loading usage…",
     noAccountsTitle: "No OpenDesign accounts yet",
@@ -238,7 +238,7 @@ const zhCN = {
     updatedAt: "更新于 {{time}}",
     rangeFallback: "当前工作区的数据源仅保留 7 天数据，已显示最近 7 天。",
     partialNotice:
-      "该时间范围的记录超过页面加载上限：图表、按模型明细和用量明细只覆盖已加载的 {{count}} 条记录；概览卡来自控制台汇总。",
+      "该时间范围加载的记录不完整（已加载 {{count}} 条）：图表、按模型明细和用量明细只覆盖已加载的记录；概览卡来自控制台汇总。",
     openSettings: "打开插件设置",
     loading: "正在加载用量…",
     noAccountsTitle: "还没有 OpenDesign 账号",

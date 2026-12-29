@@ -27,12 +27,13 @@ export type SettingsHandle = PluginSettings<typeof accountsSettings.schema>;
 const API_BASE = "https://amr-api.open-design.ai/api";
 const WEB_ORIGIN = "https://open-design.ai";
 
-const MAX_TOKEN_VALUE = 1e15;
+const MAX_CREDIT_VALUE = 1e15;
+const MAX_WALLET_VALUE = 1e9;
 const MAX_TEXT_LENGTH = 200;
 
 const creditValueSchema = z.union([
   z.string().trim().max(32).regex(/^\d+$/),
-  z.number().finite().nonnegative().max(MAX_TOKEN_VALUE),
+  z.number().finite().nonnegative().max(MAX_CREDIT_VALUE),
 ]);
 
 const planWindowSchema = z.object({
@@ -147,7 +148,8 @@ function toIso(value: string | null | undefined): string | null {
 
 function creditNumber(value: string | number): number | null {
   const parsed = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
+  if (!Number.isFinite(parsed) || parsed < 0) return null;
+  return Math.min(parsed, MAX_CREDIT_VALUE);
 }
 
 function cleanTier(tier: string | null | undefined): string | null {
@@ -195,7 +197,7 @@ async function readWallet(
     if (!parsed.success) return null;
     const value = parsed.data.balanceUsd;
     const numeric = typeof value === "number" ? value : Number(value);
-    return Number.isFinite(numeric) ? numeric : null;
+    return Number.isFinite(numeric) && Math.abs(numeric) <= MAX_WALLET_VALUE ? numeric : null;
   } catch {
     return null;
   }

@@ -329,6 +329,37 @@ describe("OpenDesign Multi usage source", () => {
     if (hugeWallet.status === "available") {
       expect(hugeWallet.balances).toBeUndefined();
     }
+
+    const outOfRangeWallet = await fetchAccountUsage(
+      settings,
+      { accountId: "acct_a" },
+      mockApi({ wallet: () => json({ balanceUsd: 1e30 }) }).fetchApi,
+    );
+    if (outOfRangeWallet.status !== "available") throw new Error("expected available");
+    expect(outOfRangeWallet.balances).toBeUndefined();
+
+    const giantCredits = await fetchAccountUsage(
+      settings,
+      { accountId: "acct_a" },
+      mockApi({
+        plan: () =>
+          json(
+            planPayload({
+              windows: [
+                {
+                  durationSeconds: 604800,
+                  usedCredits: "9".repeat(30),
+                  limitCredits: "9".repeat(30),
+                },
+              ],
+            }),
+          ),
+      }).fetchApi,
+    );
+    if (giantCredits.status !== "available") throw new Error("expected available");
+    expect(giantCredits.windows).toHaveLength(1);
+    expect(Number.isFinite(giantCredits.windows[0]?.usedPct)).toBe(true);
+    expect(giantCredits.windows[0]?.usedPct).toBeLessThanOrEqual(100);
   });
 
   it("normalizes Cookies and validates settings", () => {
