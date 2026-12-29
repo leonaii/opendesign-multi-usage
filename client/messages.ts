@@ -1,0 +1,162 @@
+import { defineTranslations } from "@getpaseo/plugin/client";
+
+const en = {
+  tabs: {
+    accounts: "Accounts",
+  },
+  common: {
+    edit: "Edit",
+    remove: "Remove",
+    add: "Add account",
+    cancel: "Cancel",
+    save: "Save",
+    retry: "Retry",
+    reset: "Reset",
+  },
+  settings: {
+    title: "OpenDesign accounts",
+    loading: "Loading settings…",
+    loadingHint: "Please wait.",
+    invalidTitle: "Settings could not be parsed",
+    errorTitle: "Could not load settings",
+    invalidHint: "You can reset to defaults; resetting clears saved console sessions.",
+    errorHint: "Check the Paseo connection and try again.",
+    resetConfirmHint: "Resetting clears every saved OpenDesign console session.",
+    helpSection: "How to get a console session",
+    helpStep1Label: "Step 1",
+    helpStep1: "Sign in to OpenDesign Cloud at open-design.ai/cloud in your browser.",
+    helpStep2Label: "Step 2",
+    helpStep2:
+      "Open DevTools (F12) → Network, refresh the page, select any request to amr-api.open-design.ai and copy its whole Cookie request header.",
+    helpStep3Label: "Step 3",
+    helpStep3:
+      "Add an account below, paste the Cookie, save, then select Refresh in Usage. When the session expires, copy a new Cookie and update the account here.",
+    helpNoteLabel: "Note",
+    helpNote:
+      "The usage API accepts only the console web session, not an OpenDesign API Key (sk-amr…).",
+    accountsSection: "Configured accounts",
+    emptyLabel: "No accounts yet",
+    emptyHint:
+      'Select "Add account" and paste an OpenDesign console Cookie header. Each account appears under OpenDesign in Paseo Usage and the sidebar summary.',
+    unnamed: "Unnamed account {{number}}",
+    addTitle: "Add account",
+    editTitle: "Edit account",
+    labelLabel: "Account name",
+    labelHint: "Used only to tell accounts apart in settings and Usage. Optional.",
+    labelPlaceholder: "For example: Personal / Work",
+    cookieLabel: "Console Cookie header",
+    cookieAddHint:
+      "Paste the Cookie request header copied from a request to amr-api.open-design.ai. Saving stores it in this machine's plugin settings.",
+    cookieEditHint: "Session saved ({{masked}}). Leave blank to keep it.",
+    cookiePlaceholderAdd: "Paste Cookie header",
+    cookiePlaceholderEdit: "Leave blank to keep current session",
+    confirmAdd: "Check the name and Cookie, then add the account",
+    confirmEdit: "Check the changes, then update the account",
+    cancelEdit: "Close the editor without applying this input",
+    addEditError: "Finish or cancel the current account edit first.",
+    errorLabelTooLong: "Account name must be 80 characters or fewer.",
+    errorCookieRequired: "Paste an OpenDesign console Cookie header.",
+    errorCookieTooLong: "Cookie header is too long. Copy only the Cookie request header.",
+    errorCookieInvalid: "Cookie must be a single line copied from the Cookie request header.",
+    errorCookieDuplicate: "This console session has already been added.",
+    removed: "Account removed and saved. Refresh Usage to update the cards.",
+    added: "Account added and saved. Refresh Usage to fetch its quota.",
+    updated: "Account updated and saved. Refresh Usage to fetch its quota.",
+    saveFailed: "Save failed: {{error}}",
+    refreshSection: "Refresh timing",
+    autoRefreshLabel: "Automatic polling",
+    autoRefreshHint:
+      "Paseo's client polls about every 5 minutes while the sidebar usage summary is visible; this plugin caches upstream results for 1 minute.",
+    manualRefreshLabel: "Manual refresh",
+    manualRefreshHint:
+      "Use Refresh in Usage, or run paseo usage ls --refresh, to force an immediate request.",
+    dataSection: "Data and network",
+    dataLabel: "What the plugin stores and sends",
+    dataHint:
+      "The plugin stores the console Cookie in the daemon host's plugin settings and sends it only to amr-api.open-design.ai to read Design Plan usage and wallet balance.",
+    maskZero: "••••••••",
+  },
+} as const;
+
+const zhCN = {
+  tabs: {
+    accounts: "账号",
+  },
+  common: {
+    edit: "编辑",
+    remove: "移除",
+    add: "添加账号",
+    cancel: "取消",
+    save: "保存",
+    retry: "重试",
+    reset: "重置",
+  },
+  settings: {
+    title: "OpenDesign 账号",
+    loading: "正在读取设置…",
+    loadingHint: "请稍候。",
+    invalidTitle: "设置数据无法解析",
+    errorTitle: "无法读取设置",
+    invalidHint: "可以重置为默认设置；重置会清空已保存的控制台会话。",
+    errorHint: "检查 Paseo 连接后重试。",
+    resetConfirmHint: "重置会清空所有已保存的 OpenDesign 控制台会话。",
+    helpSection: "如何获取控制台会话",
+    helpStep1Label: "第 1 步",
+    helpStep1: "在浏览器中登录 OpenDesign Cloud（open-design.ai/cloud）。",
+    helpStep2Label: "第 2 步",
+    helpStep2:
+      "按 F12 打开开发者工具 → Network，刷新页面，任选一条发往 amr-api.open-design.ai 的请求，复制完整的 Cookie 请求头。",
+    helpStep3Label: "第 3 步",
+    helpStep3:
+      "在下方添加账号并粘贴 Cookie，保存后在 Usage 中点击 Refresh。会话过期时重新复制新的 Cookie 并在此更新。",
+    helpNoteLabel: "说明",
+    helpNote: "用量接口只认可控制台网页登录会话，不接受 OpenDesign API Key（sk-amr…）。",
+    accountsSection: "已配置账号",
+    emptyLabel: "还没有账号",
+    emptyHint:
+      "点击「添加账号」并粘贴 OpenDesign 控制台 Cookie 请求头。每个账号会在 Paseo Usage 和侧栏摘要中显示在 OpenDesign 下。",
+    unnamed: "未命名账号 {{number}}",
+    addTitle: "添加账号",
+    editTitle: "编辑账号",
+    labelLabel: "账号名称",
+    labelHint: "仅用于在设置和 Usage 中区分账号，可留空。",
+    labelPlaceholder: "例如：个人 / 工作",
+    cookieLabel: "控制台 Cookie 请求头",
+    cookieAddHint:
+      "粘贴从 amr-api.open-design.ai 请求中复制的 Cookie 请求头，保存后会写入本机插件设置。",
+    cookieEditHint: "已保存会话（{{masked}}）。留空保持不变。",
+    cookiePlaceholderAdd: "粘贴 Cookie 请求头",
+    cookiePlaceholderEdit: "留空保持当前会话",
+    confirmAdd: "核对名称和 Cookie 后加入账号",
+    confirmEdit: "核对修改后更新账号",
+    cancelEdit: "关闭编辑框，不应用当前输入",
+    addEditError: "请先完成或取消当前账号编辑。",
+    errorLabelTooLong: "账号名称不能超过 80 个字符。",
+    errorCookieRequired: "请粘贴 OpenDesign 控制台 Cookie 请求头。",
+    errorCookieTooLong: "Cookie 请求头太长，请只复制 Cookie 请求头本身。",
+    errorCookieInvalid: "Cookie 必须是从请求头复制的单行文本。",
+    errorCookieDuplicate: "这个控制台会话已经添加过了。",
+    removed: "账号已移除并保存。刷新 Usage 可更新卡片。",
+    added: "账号已添加并保存。刷新 Usage 可获取额度。",
+    updated: "账号已更新并保存。刷新 Usage 可获取额度。",
+    saveFailed: "保存失败：{{error}}",
+    refreshSection: "刷新时机",
+    autoRefreshLabel: "自动轮询",
+    autoRefreshHint:
+      "Paseo 客户端约每 5 分钟在侧栏显示用量摘要时轮询一次；本插件会将上游结果缓存 1 分钟。",
+    manualRefreshLabel: "手动刷新",
+    manualRefreshHint: "在 Usage 中点击 Refresh，或运行 paseo usage ls --refresh 可立即强制请求。",
+    dataSection: "数据与网络",
+    dataLabel: "插件保存和发送的内容",
+    dataHint:
+      "插件会把控制台 Cookie 保存在当前 daemon 主机的插件设置中，并且只发送到 amr-api.open-design.ai，用于查询 Design Plan 计划用量和钱包余额。",
+    maskZero: "••••••••",
+  },
+} as const;
+
+export const messages = defineTranslations({
+  resources: {
+    en,
+    "zh-CN": zhCN,
+  },
+});

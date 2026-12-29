@@ -1,0 +1,89 @@
+# OpenDesign Multi Usage
+
+Show the OpenDesign Design Plan usage and wallet balance of one or more OpenDesign Cloud console sessions as separate accounts in Paseo's Usage view and sidebar summary.
+
+在 Paseo 的 Usage 视图和侧栏摘要中，分别显示一个或多个 OpenDesign Cloud 控制台会话的 Design Plan 计划用量与钱包余额。
+
+![OpenDesign Multi Usage](icon.svg)
+
+## Features / 功能
+
+- **Design Plan windows**: shows every active plan window returned by the console, such as the 5-hour and 7-day windows, with used percentage and reset time.
+- **Wallet balance**: shows the workspace wallet balance in USD alongside the plan windows.
+- **Multiple accounts**: add several console sessions (for example Personal and Work) and each appears as its own card under **OpenDesign**.
+- **Bilingual UI**: English and Simplified Chinese, following Paseo's language setting.
+- **Lightweight**: no build step, no runtime npm dependencies, no local process or file reads besides the plugin's own settings.
+
+- **Design Plan 计划窗口**：显示控制台返回的全部生效窗口（例如 5 小时和 7 天窗口）的已用百分比和重置时间。
+- **钱包余额**：同时显示工作区钱包的美元余额。
+- **多账号**：可以添加多个控制台会话（例如个人和工作），每个会话在 **OpenDesign** 下显示为独立卡片。
+- **中英双语界面**：内置英文和简体中文，跟随 Paseo 语言设置。
+- **轻量**：无需构建，无运行时 npm 依赖，除读取插件自身设置外不读取本机文件、不启动进程。
+
+## Requirements / 环境要求
+
+- Paseo 0.22.4 or newer (daemon and app)
+- An OpenDesign Cloud account and a browser where you are signed in to `https://open-design.ai/cloud`
+- Windows, macOS or Linux daemon host
+
+## Setup / 设置
+
+1. Sign in to OpenDesign Cloud at `https://open-design.ai/cloud` in your browser.
+2. Open DevTools (F12) → **Network**, refresh the page, select any request to `amr-api.open-design.ai`, and copy its whole `Cookie` request header (the `Cookie: ...` line or just its value).
+3. In Paseo, open **Settings → Plugins → OpenDesign Multi Usage**.
+4. Select **Add account**, give it a name (optional), paste the Cookie header, and save.
+5. Open **Usage** or the sidebar usage summary. The account appears under **OpenDesign** with its Design Plan windows and wallet balance. Use **Refresh** or `paseo usage ls --refresh` to fetch immediately.
+6. When the browser session expires, copy a new Cookie header and update the account in the plugin settings.
+
+中文步骤：
+
+1. 在浏览器中登录 OpenDesign Cloud（`https://open-design.ai/cloud`）。
+2. 按 F12 打开开发者工具 → **Network**，刷新页面，任选一条发往 `amr-api.open-design.ai` 的请求，复制完整的 `Cookie` 请求头（`Cookie: ...` 整行或等号右边的内容）。
+3. 在 Paseo 中打开 **设置 → 插件 → OpenDesign Multi Usage**。
+4. 点击 **添加账号**，填写名称（可选），粘贴 Cookie 请求头并保存。
+5. 打开 **Usage** 或侧栏用量摘要，账号会显示在 **OpenDesign** 下，包含 Design Plan 窗口和钱包余额。可在 Usage 点击 **Refresh** 或运行 `paseo usage ls --refresh` 立即刷新。
+6. 浏览器会话过期后，重新复制新的 Cookie 请求头并在插件设置里更新。
+
+## Important notes / 注意事项
+
+- OpenDesign's usage endpoints accept only the console web session; an OpenDesign relay API Key (`sk-amr…`) is rejected with `401`. The plugin therefore asks for the console Cookie header instead of an API Key.
+- Design Plan usage is read for the active personal workspace of the session. If the session's active workspace is not a personal workspace, the card reports that Design Plan usage is only available in a personal workspace.
+- The session expires with the browser login. If Usage shows the session as rejected (HTTP 401/403), copy a fresh Cookie header from the browser and update the account.
+- Duplicate console sessions cannot be added in settings; if duplicates already exist in the settings file, the first entry is used and the rest are ignored without hiding every account.
+- Endpoint reference: `GET https://amr-api.open-design.ai/api/v1/workspaces/current`, `GET /api/v1/workspaces/{workspaceId}/billing/coding-plan-usage`, and `GET /api/v1/workspaces/{workspaceId}/wallet/balance` (see cc-switch issue #9359).
+
+中文补充：设置页不允许添加重复的控制台会话；如果设置文件里已经存在重复会话，只使用第一条，其余会被忽略，不会导致所有账号消失。
+
+## Data and permissions / 数据与权限
+
+- The Cookie header is stored in the daemon host's plugin settings file `$PASEO_HOME/plugin-settings/opendesign-multi-usage/accounts.json` and masked in the settings UI. It is not written to usage report inputs or logs; report inputs carry only the account ID and a 12-character SHA-256 fingerprint.
+- Requests go only to `https://amr-api.open-design.ai`, with the Cookie as the `Cookie` header, `Origin: https://open-design.ai`, and the workspace ID in `x-vela-workspace-id`.
+- The plugin reads no other local files, starts no subprocesses, and has no runtime npm dependencies.
+- Paseo's client polls usage about every five minutes while the sidebar summary is visible; the plugin caches upstream results for one minute.
+
+## Development / 开发
+
+```sh
+npm ci --ignore-scripts
+npm run typecheck
+npm test
+```
+
+Load the local plugin folder / 本地加载插件目录：
+
+```sh
+paseo plugin install /absolute/path/to/opendesign-multi-usage
+paseo plugin reload opendesign-multi-usage
+```
+
+## Repository / 仓库
+
+Source / 源码：`https://github.com/leonaii/opendesign-multi-usage`
+
+The plugin is kept in its own repository. It has not been submitted to the registry or to another author's plugin repository.
+
+本插件保存在独立仓库中，目前尚未提交到插件注册中心，也没有向其他作者的插件仓库提交 PR。
+
+## License / 许可证
+
+MIT. See [LICENSE](LICENSE). Copyright 2026 leonai.
