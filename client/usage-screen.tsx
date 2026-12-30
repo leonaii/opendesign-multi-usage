@@ -29,6 +29,7 @@ import {
   StatCard,
   StateCard,
   StatusChip,
+  fontPx,
 } from "./usage-ui";
 
 export interface UsageScreenProps extends PluginScreenProps {
@@ -223,7 +224,7 @@ export function UsageScreen({ theme, client, layout }: UsageScreenProps) {
         ? peekCachedUsage(requestKey)
         : null;
   const ok = result?.status === "ok" ? result : null;
-  const modelColor = useMemo(() => modelColorMap(ok ? ok.models : []), [ok]);
+  const modelColor = useMemo(() => modelColorMap(theme, ok ? ok.models : []), [ok, theme]);
 
   const openSettings = () => client.openSettings("accounts");
   const describeError = (error: UsageRecordsError): string => {
@@ -403,21 +404,21 @@ export function UsageScreen({ theme, client, layout }: UsageScreenProps) {
       <View style={{ gap: 10 }}>
         {ok.effectiveRange !== ok.requestedRange ? (
           <Banner theme={theme} tone="warning" icon="Clock">
-            <Text style={{ color: colors.foreground, fontSize: 12 }}>
+            <Text style={{ color: colors.foreground, fontSize: fontPx(theme, 12) }}>
               {t("usage.rangeFallback")}
             </Text>
           </Banner>
         ) : null}
         {!ok.entriesComplete ? (
           <Banner theme={theme} tone="warning" icon="AlertTriangle">
-            <Text style={{ color: colors.foreground, fontSize: 12 }}>
+            <Text style={{ color: colors.foreground, fontSize: fontPx(theme, 12) }}>
               {t("usage.partialNotice", { count: ok.entriesCovered })}
             </Text>
           </Banner>
         ) : null}
         {refreshError ? (
           <Banner theme={theme} tone="warning" icon="WifiOff">
-            <Text style={{ color: colors.foreground, fontSize: 12, lineHeight: 17 }}>
+            <Text style={{ color: colors.foreground, fontSize: fontPx(theme, 12), lineHeight: fontPx(theme, 17) }}>
               {t("usage.refreshFailed", {
                 time: formatClockTime(new Date(ok.generatedAt), ok.timeZone),
               })}{" "}
@@ -461,7 +462,7 @@ export function UsageScreen({ theme, client, layout }: UsageScreenProps) {
             hint={t("usage.emptyHint")}
           />
         )}
-        <Text style={{ color: colors.foregroundMuted, fontSize: 10, lineHeight: 15 }}>
+        <Text style={{ color: colors.foregroundMuted, fontSize: fontPx(theme, 10), lineHeight: fontPx(theme, 15) }}>
           {t("usage.costNote")} {t("usage.footer")}
         </Text>
       </View>
@@ -493,7 +494,7 @@ export function UsageScreen({ theme, client, layout }: UsageScreenProps) {
             <Text
               style={{
                 color: colors.foreground,
-                fontSize: 20,
+                fontSize: fontPx(theme, 20),
                 fontWeight: "700",
                 letterSpacing: -0.2,
               }}
@@ -501,7 +502,7 @@ export function UsageScreen({ theme, client, layout }: UsageScreenProps) {
               {t("usage.title")}
             </Text>
             <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-              <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{subtitle}</Text>
+              <Text style={{ color: colors.foregroundMuted, fontSize: fontPx(theme, 12) }}>{subtitle}</Text>
               {statusChip}
             </View>
           </View>

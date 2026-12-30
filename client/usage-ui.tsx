@@ -5,6 +5,12 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 
 export type ChipTone = "success" | "warning" | "danger" | "accent" | "muted";
 
+/** Scale a design-pixel size from the host's font-size setting, with a fallback for older apps. */
+export function fontPx(theme: PluginTheme, px: number): number {
+  const sm = theme.fontSize?.sm;
+  return sm === undefined ? px : Math.max(9, Math.round((sm * px) / 12));
+}
+
 export function toneColor(theme: PluginTheme, tone: ChipTone): string {
   switch (tone) {
     case "success":
@@ -97,7 +103,7 @@ export function SegmentButton({
       <Text
         style={{
           color: active ? theme.colors.accentForeground : theme.colors.foregroundMuted,
-          fontSize: 11,
+          fontSize: fontPx(theme, 11),
           fontWeight: "600",
         }}
       >
@@ -147,7 +153,7 @@ export function AccountChip({
       <Text
         style={{
           color: active ? theme.colors.foreground : theme.colors.foregroundMuted,
-          fontSize: 12,
+          fontSize: fontPx(theme, 12),
           fontWeight: active ? "600" : "500",
         }}
       >
@@ -202,7 +208,7 @@ export function ActionButton({
       ) : icon ? (
         <Icon name={icon} size={13} color={color} />
       ) : null}
-      <Text style={{ color, fontSize: 12, fontWeight: "600" }}>{label}</Text>
+      <Text style={{ color, fontSize: fontPx(theme, 12), fontWeight: "600" }}>{label}</Text>
     </Pressable>
   );
 }
@@ -238,7 +244,7 @@ export function StatusChip({
       ) : (
         <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }} />
       )}
-      <Text style={{ color, fontSize: 10, fontWeight: "600" }}>{label}</Text>
+      <Text style={{ color, fontSize: fontPx(theme, 10), fontWeight: "600" }}>{label}</Text>
     </View>
   );
 }
@@ -269,14 +275,14 @@ export function StatCard({
         gap: 2,
       }}
     >
-      <Text numberOfLines={1} style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
+      <Text numberOfLines={1} style={{ color: theme.colors.foregroundMuted, fontSize: fontPx(theme, 11) }}>
         {label}
       </Text>
       <Text
         numberOfLines={1}
         style={{
           color: theme.colors.foreground,
-          fontSize: 18,
+          fontSize: fontPx(theme, 18),
           fontWeight: "700",
           fontVariant: ["tabular-nums"],
         }}
@@ -284,7 +290,7 @@ export function StatCard({
         {value}
       </Text>
       {hint ? (
-        <Text numberOfLines={2} style={{ color: theme.colors.foregroundMuted, fontSize: 10 }}>
+        <Text numberOfLines={2} style={{ color: theme.colors.foregroundMuted, fontSize: fontPx(theme, 10) }}>
           {hint}
         </Text>
       ) : null}
@@ -317,7 +323,7 @@ export function SectionTitle({
         <Text
           style={{
             color: theme.colors.foreground,
-            fontSize: 13,
+            fontSize: fontPx(theme, 13),
             fontWeight: "700",
             letterSpacing: 0.2,
           }}
@@ -325,7 +331,7 @@ export function SectionTitle({
           {title}
         </Text>
         {hint ? (
-          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>{hint}</Text>
+          <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontPx(theme, 11) }}>{hint}</Text>
         ) : null}
       </View>
       {right ?? null}
@@ -372,7 +378,7 @@ export function LoadingCard({ theme, label }: { theme: PluginTheme; label: strin
     <Card theme={theme}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         <ActivityIndicator size="small" color={theme.colors.foregroundMuted} />
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{label}</Text>
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontPx(theme, 12) }}>{label}</Text>
       </View>
     </Card>
   );
@@ -410,10 +416,10 @@ export function StateCard({
           <Icon name={icon} size={15} color={color} />
         </View>
         <View style={{ flex: 1, gap: 3 }}>
-          <Text style={{ color: theme.colors.foreground, fontSize: 14, fontWeight: "700" }}>
+          <Text style={{ color: theme.colors.foreground, fontSize: fontPx(theme, 14), fontWeight: "700" }}>
             {title}
           </Text>
-          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 17 }}>
+          <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontPx(theme, 12), lineHeight: fontPx(theme, 17) }}>
             {hint}
           </Text>
         </View>
@@ -445,7 +451,7 @@ export function TypeBadge({
         paddingVertical: 1,
       }}
     >
-      <Text style={{ color, fontSize: 9, fontWeight: "600" }}>{label}</Text>
+      <Text style={{ color, fontSize: fontPx(theme, 9), fontWeight: "600" }}>{label}</Text>
     </View>
   );
 }

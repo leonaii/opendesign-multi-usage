@@ -1,10 +1,15 @@
 # OpenDesign Multi Usage
 
-A Paseo plugin that shows the OpenDesign Cloud Design Plan usage and wallet balance of one or more console sessions as separate accounts in Paseo's Usage view and sidebar summary. A top-of-sidebar **OpenDesign Usage** page adds the console's usage records, token statistics, model breakdown and daily trend.
+为 Paseo 带来 OpenDesign 用量能力：在 Paseo 的 Usage 视图、侧栏摘要和输入框上下文弹窗中显示 OpenDesign Cloud 的套餐用量、钱包余额与多账号状态，并提供侧栏用量明细页面。
 
-在 Paseo 的 Usage 视图和侧栏摘要中，分别显示一个或多个 OpenDesign Cloud 控制台会话的 Design Plan 计划用量与钱包余额；侧栏顶部的 **OpenDesign 用量** 页面还会展示控制台的用量明细、Token 统计、按模型分布和每日趋势。
+Bring OpenDesign usage to Paseo: plan limits, wallet balance and usage records for one or more OpenDesign Cloud console sessions, shown in Paseo's Usage view, sidebar summary and composer context popover.
 
-![OpenDesign Usage records page](assets/screenshot-records-overview-light.png)
+<p align="center">
+  <img src="assets/screenshot-context-usage-zh.png" alt="OpenDesign usage in the Paseo composer context popover" width="300">
+  <img src="assets/screenshot-usage-popover-zh.png" alt="OpenDesign account card in Paseo Usage" width="560">
+</p>
+
+*OpenDesign usage appears in the composer context popover and as its own account card in Paseo's Usage view.*
 
 ## Features / 功能
 
@@ -12,7 +17,7 @@ A Paseo plugin that shows the OpenDesign Cloud Design Plan usage and wallet bala
 - **Wallet balance**: the workspace wallet balance in USD alongside the plan windows.
 - **Multiple accounts**: add several console sessions (for example Personal and Work); each appears as its own card under **OpenDesign**.
 - **Usage records and statistics page**: requests, input/output/cache tokens, estimated cost and active models; a stacked daily chart by model; a daily total-tokens trend; a model details table; and the latest usage records. Switch between 7 and 30 days and between configured accounts.
-- **Seamless cached loading**: reopening the page or switching account/range renders the last cached data immediately, marks it as updating and refreshes in the background; the Refresh button reloads again without clearing the current view. If a refresh fails, the last data stays with a clear notice and Retry.
+- **Cached loading**: reopening the page or switching account/range renders the last cached data immediately, marks it as updating and refreshes in the background; the Refresh button reloads again without clearing the current view. If a refresh fails, the last data stays with a clear notice and Retry.
 - **Compact business layout**: dense metric tiles, segmented controls, status chips (Live / Updating / Partial / Stale), bordered notices, scroll-triggered infinite loading for usage records, and bounded chart/table rendering.
 - **Bilingual UI**: English and Simplified Chinese, following Paseo's language setting.
 - **Lightweight**: no build step, no runtime npm dependencies, no local subprocesses; upstream work is coalesced and bounded.
@@ -21,14 +26,18 @@ A Paseo plugin that shows the OpenDesign Cloud Design Plan usage and wallet bala
 - **钱包余额**：同时显示工作区钱包的美元余额。
 - **多账号**：可添加多个控制台会话（例如个人和工作），每个会话在 **OpenDesign** 下显示为独立卡片。
 - **用量明细与统计页面**：展示请求数、输入/输出/缓存 Tokens、估算费用、活跃模型、按模型堆叠的每日分布图、每日总 Tokens 趋势、按模型明细表和最新用量记录；支持 7 天 / 30 天切换与账号切换。
-- **无感缓存加载**：重新打开页面或切换账号/范围时，先立即显示上次缓存的数据并标记“更新中”，随后后台无感刷新；点击刷新按钮可再次刷新且不会清空当前视图。刷新失败时保留上次数据，并给出明确提示和重试按钮。
+- **缓存加载**：重新打开页面或切换账号/范围时，先立即显示上次缓存的数据并标记“更新中”，随后后台刷新；点击刷新按钮可再次刷新且不会清空当前视图。刷新失败时保留上次数据，并给出明确提示和重试按钮。
 - **紧凑商务界面**：紧凑指标卡、分段控件、状态标签（实时 / 更新中 / 部分数据 / 缓存数据）、带色边框提醒、用量明细滚动触发无限加载，图表和表格渲染量有上限。
 - **中英双语界面**：内置英文和简体中文，跟随 Paseo 语言设置。
 - **轻量**：无需构建，无运行时 npm 依赖，不启动本地子进程；上游请求会合并并限制资源占用。
 
 ## Screenshots / 界面截图
 
-Screenshots are captured from the running Paseo desktop app in English.
+Screenshots are captured from the running Paseo desktop app.
+
+![OpenDesign Usage records page](assets/screenshot-records-overview-light.png)
+
+*OpenDesign Usage page: account and range controls, overview cards, model distribution and daily trend.*
 
 ![OpenDesign account card in Paseo Usage](assets/screenshot-usage-light.png)
 
@@ -42,7 +51,7 @@ Screenshots are captured from the running Paseo desktop app in English.
 
 *Usage page details: cost-sorted model table and compact usage records with type badges, API Key names and scroll-triggered loading.*
 
-![Seamless cached refresh](assets/screenshot-refresh-light.png)
+![Cached refresh](assets/screenshot-refresh-light.png)
 
 *Cached data stays visible while the page refreshes in the background; the header chip and Refresh button show the subtle progress state.*
 
@@ -117,10 +126,4 @@ CI runs typecheck and tests under `UTC` and `America/Los_Angeles` (`.github/work
 
 Source / 源码：`https://github.com/leonaii/opendesign-multi-usage`
 
-Current version / 当前版本：`0.3.0`. The plugin is kept in its own repository. It has not been submitted to the plugin registry or to another author's plugin repository.
-
-本插件保存在独立仓库中，目前尚未提交到插件注册中心，也没有向其他作者的插件仓库提交 PR。
-
-## License / 许可证
-
-MIT. See [LICENSE](LICENSE). Copyright 2026 leonai.
+Current version / 当前版本：`0.3.1`. This repository is the public source for the plugin.

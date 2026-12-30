@@ -1,8 +1,8 @@
 {
   "name": "opendesign-multi-usage",
   "private": true,
-  "version": "0.3.0",
-  "description": "OpenDesign Multi Usage: Design Plan quota cards, wallet balance, usage records and token statistics for Paseo",
+  "version": "0.3.1",
+  "description": "Brings OpenDesign plan usage, wallet balance and usage records into Paseo.",
   "license": "MIT",
   "repository": {
     "type": "git",

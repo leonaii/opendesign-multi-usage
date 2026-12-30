@@ -9,7 +9,7 @@ import type {
 } from "../shared/records";
 import { formatCompact, formatPercent, formatShortDate, formatUsd } from "../shared/format";
 import { messages } from "./messages";
-import { Card, SectionTitle, Segmented, SegmentButton } from "./usage-ui";
+import { Card, SectionTitle, Segmented, SegmentButton, fontPx } from "./usage-ui";
 
 export type MetricKey = "total" | "input" | "output" | "cache";
 
@@ -22,18 +22,24 @@ export const METRIC_LABEL_KEYS = {
   cache: "usage.metricCache",
 } as const;
 
-export const MODEL_COLORS = [
-  "#3B82F6",
-  "#14B8A6",
-  "#6366F1",
-  "#F59E0B",
-  "#0EA5E9",
-  "#8B5CF6",
-  "#10B981",
-  "#F43F5E",
-];
+export type SeriesColor = { color: string; opacity: number };
 
-export const OTHER_COLOR = "#94A3B8";
+/** Chart series use only host theme tokens so light, dark and custom themes stay readable. */
+export function modelPalette(theme: PluginTheme): SeriesColor[] {
+  return [
+    { color: theme.colors.accent, opacity: 1 },
+    { color: theme.colors.statusSuccess, opacity: 1 },
+    { color: theme.colors.statusWarning, opacity: 1 },
+    { color: theme.colors.statusDanger, opacity: 1 },
+    { color: theme.colors.accent, opacity: 0.55 },
+    { color: theme.colors.statusSuccess, opacity: 0.55 },
+    { color: theme.colors.statusWarning, opacity: 0.55 },
+  ];
+}
+
+export function otherSeries(theme: PluginTheme): SeriesColor {
+  return { color: theme.colors.foregroundMuted, opacity: 0.8 };
+}
 
 const MAX_CHART_SERIES = 7;
 const CHART_HEIGHT = 148;
@@ -111,7 +117,7 @@ function AxisLabels({ theme, days }: { theme: PluginTheme; days: string[] }) {
           key={`${date}-${index}`}
           style={{
             color: theme.colors.foregroundMuted,
-            fontSize: 10,
+            fontSize: fontPx(theme, 10),
             fontVariant: ["tabular-nums"],
           }}
         >
@@ -122,7 +128,7 @@ function AxisLabels({ theme, days }: { theme: PluginTheme; days: string[] }) {
   );
 }
 
-type LegendRow = { key: string; label: string; metric: UsageMetric; color: string };
+type LegendRow = { key: string; label: string; metric: UsageMetric; series: SeriesColor };
 
 export function DistributionCard({
   theme,
@@ -135,7 +141,7 @@ export function DistributionCard({
   data: UsageRecordsSuccess;
   metric: MetricKey;
   onMetricChange(key: MetricKey): void;
-  modelColor: Map<string, string>;
+  modelColor: Map<string, SeriesColor>;
 }) {
   const { t } = useTranslation(messages);
   const colors = theme.colors;
@@ -150,23 +156,25 @@ export function DistributionCard({
   const top = ordered.slice(0, MAX_CHART_SERIES);
   const rest = ordered.slice(MAX_CHART_SERIES);
   const topSet = useMemo(() => new Set(top.map((model) => model.model)), [top]);
+  const palette = useMemo(() => modelPalette(theme), [theme]);
+  const other = useMemo(() => otherSeries(theme), [theme]);
   const legendRows = useMemo(() => {
     const rows: LegendRow[] = top.map((model) => ({
       key: model.model || "__unknown",
       label: model.model || t("usage.unknownModel"),
       metric: model,
-      color: modelColor.get(model.model) ?? MODEL_COLORS[0]!,
+      series: modelColor.get(model.model) ?? palette[0]!,
     }));
     if (rest.length > 0) {
       rows.push({
         key: "__other",
         label: t("usage.otherModels"),
         metric: sumMetrics(rest),
-        color: OTHER_COLOR,
+        series: other,
       });
     }
     return rows;
-  }, [modelColor, rest, t, top]);
+  }, [modelColor, other, palette, rest, t, top]);
 
   const stackMax = Math.max(1, ...data.days.map((day) => metricValue(day, metric)));
   const legendTotal = legendRows.reduce(
@@ -224,12 +232,14 @@ export function DistributionCard({
                   const item = day.models.find((row) => row.model === model.model);
                   const value = item ? metricValue(item, metric) : 0;
                   if (value <= 0) return null;
+                  const series = modelColor.get(model.model) ?? palette[0]!;
                   return (
                     <View
                       key={model.model || "__unknown"}
                       style={{
                         height: (value / stackMax) * CHART_HEIGHT,
-                        backgroundColor: modelColor.get(model.model) ?? MODEL_COLORS[0],
+                        backgroundColor: series.color,
+                        opacity: series.opacity,
                       }}
                     />
                   );
@@ -238,7 +248,8 @@ export function DistributionCard({
                   <View
                     style={{
                       height: (otherValue / stackMax) * CHART_HEIGHT,
-                      backgroundColor: OTHER_COLOR,
+                      backgroundColor: other.color,
+                      opacity: other.opacity,
                     }}
                   />
                 ) : null}
@@ -261,19 +272,20 @@ export function DistributionCard({
                   width: 8,
                   height: 8,
                   borderRadius: 2,
-                  backgroundColor: row.color,
+                  backgroundColor: row.series.color,
+                  opacity: row.series.opacity,
                 }}
               />
               <Text
                 numberOfLines={1}
-                style={{ flex: 1, color: colors.foreground, fontSize: 12 }}
+                style={{ flex: 1, color: colors.foreground, fontSize: fontPx(theme, 12) }}
               >
                 {row.label}
               </Text>
               <Text
                 style={{
                   color: colors.foreground,
-                  fontSize: 12,
+                  fontSize: fontPx(theme, 12),
                   fontVariant: ["tabular-nums"],
                 }}
               >
@@ -282,7 +294,7 @@ export function DistributionCard({
               <Text
                 style={{
                   color: colors.foregroundMuted,
-                  fontSize: 11,
+                  fontSize: fontPx(theme, 11),
                   width: 44,
                   textAlign: "right",
                   fontVariant: ["tabular-nums"],
@@ -369,8 +381,8 @@ export function DailyCard({
         <Text
           style={{
             color: colors.foreground,
-            fontSize: 11,
-            lineHeight: 16,
+            fontSize: fontPx(theme, 11),
+            lineHeight: fontPx(theme, 16),
             fontVariant: ["tabular-nums"],
           }}
         >
@@ -389,10 +401,14 @@ export function DailyCard({
   );
 }
 
-export function modelColorMap(models: UsageModelMetric[]): Map<string, string> {
-  const map = new Map<string, string>();
+export function modelColorMap(
+  theme: PluginTheme,
+  models: UsageModelMetric[],
+): Map<string, SeriesColor> {
+  const palette = modelPalette(theme);
+  const map = new Map<string, SeriesColor>();
   models.forEach((model, index) => {
-    map.set(model.model, MODEL_COLORS[index % MODEL_COLORS.length] ?? MODEL_COLORS[0]!);
+    map.set(model.model, palette[index % palette.length] ?? palette[0]!);
   });
   return map;
 }

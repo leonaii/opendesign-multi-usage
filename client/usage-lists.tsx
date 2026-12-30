@@ -6,8 +6,8 @@ import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import type { UsageModelMetric, UsageRecordsSuccess } from "../shared/records";
 import { formatCompact, formatEntryDateTime, formatUsd } from "../shared/format";
 import { messages } from "./messages";
-import { OTHER_COLOR } from "./usage-charts";
-import { Card, SectionTitle, TypeBadge } from "./usage-ui";
+import { otherSeries, type SeriesColor } from "./usage-charts";
+import { Card, SectionTitle, TypeBadge, fontPx } from "./usage-ui";
 
 const MAX_TABLE_MODELS = 100;
 const ENTRY_PAGE_SIZE = 40;
@@ -19,10 +19,11 @@ export function ModelTable({
 }: {
   theme: PluginTheme;
   data: UsageRecordsSuccess;
-  modelColor: Map<string, string>;
+  modelColor: Map<string, SeriesColor>;
 }) {
   const { t } = useTranslation(messages);
   const colors = theme.colors;
+  const other = otherSeries(theme);
   const columns: Array<{
     key: string;
     label: string;
@@ -101,7 +102,7 @@ export function ModelTable({
                   width: column.width,
                   textAlign: column.align,
                   color: colors.foregroundMuted,
-                  fontSize: 10,
+                  fontSize: fontPx(theme, 10),
                   fontWeight: "700",
                   letterSpacing: 0.3,
                   textTransform: "uppercase",
@@ -138,8 +139,8 @@ export function ModelTable({
                         width: 8,
                         height: 8,
                         borderRadius: 2,
-                        backgroundColor:
-                          modelColor.get(model.model) ?? OTHER_COLOR,
+                        backgroundColor: (modelColor.get(model.model) ?? other).color,
+                        opacity: (modelColor.get(model.model) ?? other).opacity,
                         flexShrink: 0,
                       }}
                     />
@@ -148,7 +149,7 @@ export function ModelTable({
                       style={{
                         flex: 1,
                         color: colors.foreground,
-                        fontSize: 12,
+                        fontSize: fontPx(theme, 12),
                         fontWeight: "600",
                       }}
                     >
@@ -163,7 +164,7 @@ export function ModelTable({
                       width: column.width,
                       textAlign: column.align,
                       color: colors.foregroundMuted,
-                      fontSize: 12,
+                      fontSize: fontPx(theme, 12),
                       fontVariant: ["tabular-nums"],
                     }}
                   >
@@ -179,7 +180,7 @@ export function ModelTable({
         <Text
           style={{
             color: colors.foregroundMuted,
-            fontSize: 11,
+            fontSize: fontPx(theme, 11),
             paddingHorizontal: 12,
             paddingBottom: 6,
           }}
@@ -202,11 +203,12 @@ export function EntriesCard({
 }: {
   theme: PluginTheme;
   data: UsageRecordsSuccess;
-  modelColor: Map<string, string>;
+  modelColor: Map<string, SeriesColor>;
   loadMoreRef: { current: (() => void) | null };
 }) {
   const { t } = useTranslation(messages);
   const colors = theme.colors;
+  const other = otherSeries(theme);
   const [visible, setVisible] = useState(ENTRY_PAGE_SIZE);
 
   useEffect(() => {
@@ -241,7 +243,7 @@ export function EntriesCard({
         <Text
           style={{
             color: colors.foregroundMuted,
-            fontSize: 12,
+            fontSize: fontPx(theme, 12),
             paddingHorizontal: 12,
             paddingVertical: 6,
           }}
@@ -267,9 +269,14 @@ export function EntriesCard({
                   width: 8,
                   height: 8,
                   borderRadius: 2,
-                  backgroundColor: entry.model
-                    ? (modelColor.get(entry.model) ?? OTHER_COLOR)
-                    : OTHER_COLOR,
+                  backgroundColor: (entry.model
+                    ? (modelColor.get(entry.model) ?? other)
+                    : other
+                  ).color,
+                  opacity: (entry.model
+                    ? (modelColor.get(entry.model) ?? other)
+                    : other
+                  ).opacity,
                   flexShrink: 0,
                 }}
               />
@@ -280,7 +287,7 @@ export function EntriesCard({
                     style={{
                       flex: 1,
                       color: colors.foreground,
-                      fontSize: 12,
+                      fontSize: fontPx(theme, 12),
                       fontWeight: "600",
                     }}
                   >
@@ -291,7 +298,7 @@ export function EntriesCard({
                       numberOfLines={1}
                       style={{
                         color: colors.foregroundMuted,
-                        fontSize: 10,
+                        fontSize: fontPx(theme, 10),
                         maxWidth: 140,
                       }}
                     >
@@ -310,7 +317,7 @@ export function EntriesCard({
                   <Text
                     style={{
                       color: colors.foregroundMuted,
-                      fontSize: 11,
+                      fontSize: fontPx(theme, 11),
                       fontVariant: ["tabular-nums"],
                     }}
                   >
@@ -319,7 +326,7 @@ export function EntriesCard({
                   <Text
                     style={{
                       color: colors.foregroundMuted,
-                      fontSize: 11,
+                      fontSize: fontPx(theme, 11),
                       fontVariant: ["tabular-nums"],
                     }}
                   >
@@ -345,7 +352,7 @@ export function EntriesCard({
               <Text
                 style={{
                   color: colors.foreground,
-                  fontSize: 12,
+                  fontSize: fontPx(theme, 12),
                   fontWeight: "600",
                   fontVariant: ["tabular-nums"],
                   minWidth: 64,
@@ -370,7 +377,7 @@ export function EntriesCard({
           }}
         >
           <Icon name="ChevronDown" size={12} color={colors.foregroundMuted} />
-          <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>
+          <Text style={{ color: colors.foregroundMuted, fontSize: fontPx(theme, 11) }}>
             {t("usage.entriesScrollMore")}
           </Text>
         </View>
@@ -378,7 +385,7 @@ export function EntriesCard({
         <Text
           style={{
             color: colors.foregroundMuted,
-            fontSize: 11,
+            fontSize: fontPx(theme, 11),
             textAlign: "center",
             paddingTop: 4,
             paddingBottom: 2,
@@ -393,7 +400,7 @@ export function EntriesCard({
         <Text
           style={{
             color: colors.foregroundMuted,
-            fontSize: 11,
+            fontSize: fontPx(theme, 11),
             textAlign: "center",
             paddingTop: 4,
             paddingBottom: 2,
